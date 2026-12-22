@@ -33,7 +33,9 @@ export function LoginModal({
     <Modal
       open={open}
       onClose={onClose}
-      aria-label="Sign in to Nostr"
+      aria-label={rest.guide?.dialogLabel ?? "Sign in to Nostr"}
+      closeOnOverlay={!rest.guide}
+      {...(rest.guide ? { closeLabel: rest.guide.closeLabel } : {})}
       classes={modalClasses}
       styles={modalStyles}
     >
