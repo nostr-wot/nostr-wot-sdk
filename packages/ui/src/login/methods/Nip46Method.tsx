@@ -120,6 +120,9 @@ export interface Nip46MethodExtras {
 }
 
 export interface Nip46MethodProps {
+  translate?: (source: string) => string;
+  clearError?: () => void;
+  retryQr?: number;
   onError: (msg: string) => void;
   onAttached: (
     signer: NostrSigner,
@@ -146,6 +149,9 @@ function synthesizeBunkerUri(bunkerPubkey: string, relays: string[]): string {
 }
 
 export function Nip46Method({
+  translate: t = source => source,
+  clearError,
+  retryQr = 0,
   onError,
   onAttached,
   onBack,
@@ -168,6 +174,7 @@ export function Nip46Method({
   const [qrSvg, setQrSvg] = useState<string | null>(null);
   const [qrUri, setQrUri] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [slowHint, setSlowHint] = useState(false);
 
   const [authChallenge, setAuthChallenge] = useState<string | null>(null);
@@ -179,6 +186,7 @@ export function Nip46Method({
     const current = () => attemptRef.current === attempt;
     let slowTimer: ReturnType<typeof setTimeout> | undefined;
     setWaiting(true);
+    setFailed(false);
     setSlowHint(false);
     setAuthChallenge(null);
     try {
@@ -196,7 +204,9 @@ export function Nip46Method({
       handleRef.current = handle;
       // Cancellation may reject ready while the QR renderer is still pending.
       void handle.ready.catch(() => {});
-      const svg = await QRCode.toString(handle.uri, { type: "svg", margin: 1, width: 240 });
+      // Keep modules on whole pixels with a four-module quiet zone.
+      const qrWidth = (QRCode.create(handle.uri, { errorCorrectionLevel: "H" }).modules.size + 8) * 2;
+      const svg = await QRCode.toString(handle.uri, { type: "svg", margin: 4, width: qrWidth, errorCorrectionLevel: "H" });
       if (!current()) return;
       setQrUri(handle.uri);
       setQrSvg(svg);
@@ -213,6 +223,9 @@ export function Nip46Method({
         clientNsec: exportedClientNsec,
       });
       if (!current()) { await signer.close(); return; }
+      // cancel() also closes an already paired signer. Once handed off, the
+      // recipient owns its lifetime, even when it unmounts this QR panel.
+      handleRef.current = null;
       await onAttached(signer, pubkey, {
         bunkerUri: synthesizeBunkerUri(signer.bunkerPubkey, signer.relays),
         clientNsec: exportedClientNsec,
@@ -221,6 +234,10 @@ export function Nip46Method({
       if (current()) {
         handleRef.current?.cancel();
         handleRef.current = null;
+        setFailed(true);
+        setAuthChallenge(null);
+        setQrSvg(null);
+        setQrUri(null);
         onError(err instanceof Error ? err.message : String(err));
       }
     } finally {
@@ -230,6 +247,8 @@ export function Nip46Method({
   };
 
   const cancelQr = () => {
+    clearError?.();
+    setPasting(false);
     attemptRef.current++;
     handleRef.current?.cancel();
     handleRef.current = null;
@@ -241,15 +260,17 @@ export function Nip46Method({
   };
 
   useEffect(() => {
-    if (stage !== "form" || mode !== "qr") return;
-    void startQr();
+    if (stage === "form" && mode === "qr") {
+      if (retryQr) cancelQr();
+      void startQr();
+    }
     return () => {
       attemptRef.current++;
       handleRef.current?.cancel();
       handleRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage, mode]);
+  }, [stage, mode, retryQr]);
 
   const connectPaste = async () => {
     const trimmed = uri.trim();
@@ -258,19 +279,24 @@ export function Nip46Method({
       return;
     }
     setPasting(true);
+    const attempt = ++attemptRef.current;
+    const current = () => attemptRef.current === attempt;
     setAuthChallenge(null);
     try {
       const signer = await Nip46Signer.fromBunkerUri(trimmed, {
-        onAuthChallenge: (url) => setAuthChallenge(url),
+        onAuthChallenge: (url) => { if (current()) setAuthChallenge(url); },
       });
+      if (!current()) { await signer.close(); return; }
       const clientNsec = signer.exportClientNsec();
-      await writePersistedTo(storage, { kind: "bunker", uri: trimmed, clientNsec });
       const pubkey = await signer.getPublicKey();
+      if (!current()) { await signer.close(); return; }
+      await writePersistedTo(storage, { kind: "bunker", uri: trimmed, clientNsec });
+      if (!current()) { await signer.close(); return; }
       await onAttached(signer, pubkey, { bunkerUri: trimmed, clientNsec });
     } catch (err) {
-      onError(err instanceof Error ? err.message : String(err));
+      if (current()) onError(err instanceof Error ? err.message : String(err));
     } finally {
-      setPasting(false);
+      if (current()) setPasting(false);
     }
   };
 
@@ -284,7 +310,7 @@ export function Nip46Method({
         <span className="nui-method-icon" aria-hidden>🔐</span>
         <span className="nui-method-text">
           <span className="nui-method-label">Remote signer (bunker)</span>
-          <span className="nui-method-hint">NIP-46 — Amber, Nsec.app, Keychat</span>
+          <span className="nui-method-hint">NIP-46: Nostr WoT, Amber, or another NIP-46 signer</span>
         </span>
       </button>
     );
@@ -305,27 +331,33 @@ export function Nip46Method({
         </button>
       )}
 
-      <div className="nui-tabs" role="tablist">
+      <div className="nui-tabs" role="tablist" aria-label={t("Remote signer connection method")} onKeyDown={(event) => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === "Home" ? "qr" : event.key === "End" ? "paste" : mode === "qr" ? "paste" : "qr";
+        if (next !== mode) { cancelQr(); setMode(next); }
+        event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next === "qr" ? 0 : 1]?.focus();
+      }}>
         <button
           type="button"
           role="tab"
           aria-selected={mode === "qr"}
+          tabIndex={mode === "qr" ? 0 : -1}
           className={`nui-tab ${mode === "qr" ? "nui-tab-active" : ""}`}
           onClick={() => {
-            cancelQr();
-            setMode("qr");
+            if (mode !== "qr") { cancelQr(); setMode("qr"); }
           }}
         >
-          Scan QR
+          {t("Scan QR")}
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={mode === "paste"}
+          tabIndex={mode === "paste" ? 0 : -1}
           className={`nui-tab ${mode === "paste" ? "nui-tab-active" : ""}`}
           onClick={() => {
-            cancelQr();
-            setMode("paste");
+            if (mode !== "paste") { cancelQr(); setMode("paste"); }
           }}
         >
           {connectionOptions?.labels?.pasteUri ?? "Paste URI"}
@@ -339,10 +371,9 @@ export function Nip46Method({
           rel="noreferrer noopener"
           className="nui-auth-banner"
         >
-          <span style={{ fontWeight: 600 }}>Action required</span>
+          <span style={{ fontWeight: 600 }}>{t("Action required")}</span>
           <span style={{ fontSize: 12, opacity: 0.85 }}>
-            Approve the request in your signer app, then this will continue automatically.
-            Click to open ↗
+            {t("Approve the request in your signer app, then this will continue automatically. Click to open ↗")}
           </span>
         </a>
       )}
@@ -351,36 +382,23 @@ export function Nip46Method({
         <div className="nui-qr-wrap">
           {qrSvg ? (
             <>
-              <div
-                className="nui-qr"
-                aria-label="Nostr Connect QR code"
-                dangerouslySetInnerHTML={{ __html: qrSvg }}
-              />
-              {qrUri && <Nip46ConnectionActions key={qrUri} uri={qrUri} options={connectionOptions} />}
+              {qrUri && <Nip46ConnectionActions key={qrUri} uri={qrUri} qrSvg={qrSvg} onRetry={() => { cancelQr(); void startQr(); }} options={connectionOptions} />}
               <p className="nui-qr-hint">
-                Scan with Amber, Nsec.app, Keychat, or any NIP-46 signer.
+                {connectionOptions?.labels?.signerHint ?? "Scan with Nostr WoT, Amber, or another NIP-46 signer."}
               </p>
               {slowHint && (
                 <p className="nui-qr-slow-hint">
-                  Still waiting? Some signer apps default to "scan once" — try
-                  re-opening the scanner.
+                  {t('Still waiting? Some signer apps default to "scan once" — try re-opening the scanner.')}
                 </p>
               )}
-              <button
-                type="button"
-                className="nui-back"
-                style={{ alignSelf: "center" }}
-                onClick={() => {
-                  cancelQr();
-                  void startQr();
-                }}
-              >
-                Restart
-              </button>
             </>
+          ) : failed && !waiting ? (
+            <button type="button" className="nui-login-button" onClick={() => { cancelQr(); void startQr(); }}>
+              {connectionOptions?.labels?.regenerate ?? "Regenerate connection code"}
+            </button>
           ) : (
             <div style={{ textAlign: "center", color: "var(--nui-muted)" }}>
-              <span className="nui-spinner" /> Generating QR…
+              <span className="nui-spinner" /> {t("Generating QR…")}
             </div>
           )}
         </div>
@@ -390,15 +408,16 @@ export function Nip46Method({
             htmlFor="nui-bunker-uri"
             style={{ fontSize: 13, color: "var(--nui-muted)" }}
           >
-            Paste a bunker:// URI from your remote signer
+            {t("Paste a bunker:// URI from your remote signer")}
           </label>
           <input
             id="nui-bunker-uri"
+            type="password" autoComplete="off" spellCheck={false} autoCapitalize="none" autoCorrect="off"
             className="nui-input"
             value={uri}
-            onChange={(e) => setUri(e.target.value)}
+            onChange={(e) => { clearError?.(); setUri(e.target.value); }}
+            onKeyDown={e => { if (e.key === "Enter" && !pasting && uri.trim()) void connectPaste(); }}
             placeholder="bunker://abc...?relay=wss://..."
-            autoFocus
           />
           <button
             type="button"
@@ -409,10 +428,10 @@ export function Nip46Method({
           >
             {pasting ? (
               <>
-                Connecting <span className="nui-spinner" />
+                {t("Connecting")} <span className="nui-spinner" />
               </>
             ) : (
-              "Connect"
+              t("Connect")
             )}
           </button>
         </div>

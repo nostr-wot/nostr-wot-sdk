@@ -18,6 +18,9 @@ export {
 // Login UI
 export { LoginWidget, type LoginWidgetProps } from "./login/LoginWidget";
 export { LoginModal, type LoginModalProps } from "./login/LoginModal";
+export { SignInProgress } from './login/SignInProgress';
+export { GuidedLoginModal, type GuidedLoginModalProps, type ProfileSetupControls } from './login/GuidedLoginModal';
+export { useProfileEditor, useProfileShare, type LoginAccount, type ProfilePublisher, type ProfileSnapshot } from './login/profile';
 export { LoginButton, type LoginButtonProps } from "./login/LoginButton";
 
 // Method components (use these to compose a custom modal instead of
@@ -46,6 +49,7 @@ export {
   ImportMethod,
   type ImportMethodExtras,
 } from "./login/methods/ImportMethod";
+export { downloadKeyFile, extractSecretKey, keyFileName, keyFileText } from "./login/key-file";
 
 // Pluggable signer storage — apps with stronger at-rest requirements
 // (encrypted IDB, WebAuthn-pinned KEK, etc.) implement this interface.
