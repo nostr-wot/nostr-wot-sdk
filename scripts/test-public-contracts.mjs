@@ -2,7 +2,9 @@
 // compiler settings can hide a missing export or a broken declaration here.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -82,6 +84,9 @@ function check(dependencies, version) {
   writeFileSync(join(consumer, 'consumer.mts'), imports);
   console.log(`Checking ${entries.length} packed ESM imports with nostr-tools@${resolved}`);
   execFileSync(process.execPath, ['consumer.mjs'], options);
+  copyFileSync(join(root, 'tests/packed-dm.mjs'), join(consumer,'packed-dm.mjs'));
+  const jsdom = createRequire(join(root, 'packages/sdk/package.json')).resolve('jsdom');
+  execFileSync(process.execPath, ['packed-dm.mjs', pathToFileURL(jsdom).href], options);
   const snapshot = join(root, 'docs/generated/exports.json');
   const found = readFileSync(join(consumer, 'exports.json'), 'utf8');
   if (version !== 'latest' && process.argv.includes('--update')) writeFileSync(snapshot, found);
