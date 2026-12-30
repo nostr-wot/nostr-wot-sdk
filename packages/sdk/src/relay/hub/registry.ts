@@ -170,6 +170,7 @@ export class SubscriptionRegistry {
     for (const entry of this.sockets.forIdentity(identityId)) {
       const bucket = this.scheduler.buckets.get(entry.key);
       if (!bucket) continue;
+      this.scheduler.forget(entry.key);
       for (const live of Array.from(bucket.subs.values())) this.scheduler.terminate(live, 'identity removed'); // i18n-exempt: subscription close reason for logs, not shown
     }
   }
@@ -191,9 +192,12 @@ export class SubscriptionRegistry {
   }
 
   dispose(): void {
-    for (const [key, bucket] of Array.from(this.scheduler.buckets.entries())) {
-      for (const live of Array.from(bucket.subs.values())) this.scheduler.terminate(live, 'hub disposed'); // i18n-exempt: subscription close reason for logs, not shown
-      this.scheduler.forget(key);
+    // Detach every bucket first. Terminating one holder must never issue a
+    // parked read, even on another relay in the same multi-relay query.
+    const buckets = Array.from(this.scheduler.buckets.entries());
+    for (const [key] of buckets) this.scheduler.forget(key);
+    for (const [, bucket] of buckets) {
+      for (const live of bucket.subs.values()) this.scheduler.terminate(live, 'hub disposed');
     }
   }
 

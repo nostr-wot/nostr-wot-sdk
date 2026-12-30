@@ -3,6 +3,7 @@ export default defineConfig({
   esbuildOptions(options) { options.jsx = "automatic"; },
   "entry": {
     "index": "src/index.ts",
+    "testing/index": "src/testing/index.ts",
     "react/index": "src/react/index.ts",
     "relay/index": "src/relay/index.ts",
     "relay/react/index": "src/relay/react/index.ts",

@@ -128,9 +128,9 @@ export class SocketTable {
    * on timeout or when the socket is forgotten; with `failFast`, also on the
    * first attempt that fails while the supervisor keeps retrying behind it.
    */
-  whenConnected(entry: SocketEntry, timeoutMs: number, opts?: { failFast?: boolean }): Promise<void> {
+  whenConnected(entry: SocketEntry, timeoutMs: number, opts?: { failFast?: boolean; signal?: AbortSignal }): Promise<void> {
     if (entry.connection === 'connected') return Promise.resolve();
-    return addWaiter(entry, timeoutMs, opts?.failFast ?? false);
+    return addWaiter(entry, timeoutMs, opts?.failFast ?? false, opts?.signal);
   }
 
   /** An explicit request to be up now: a retry the supervisor has scheduled fires at once. */

@@ -44,7 +44,7 @@ const MIXED = ['sdk', 'identity'];
 const PLATFORM_BOUND = ['auth', 'blossom', 'bunker', 'data', 'dm', 'graph', 'pq', 'relay', 'signers', 'ui', 'wallet', 'wot'];
 const PLATFORM_MODULES: Record<string, string[]> = {
   identity: ['bunker'],
-  sdk: ['auth', 'blossom', 'data', 'dm', 'graph', 'react', 'relay', 'signers', 'ui', 'wallet'],
+  sdk: ['client', 'testing', 'auth', 'blossom', 'data', 'dm', 'graph', 'react', 'relay', 'signers', 'ui', 'wallet'],
 };
 
 const FORBIDDEN: ReadonlyArray<{ pattern: RegExp; why: string }> = [

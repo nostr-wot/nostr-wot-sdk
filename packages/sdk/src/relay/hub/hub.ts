@@ -231,6 +231,7 @@ export class RelayHubImpl implements RelayHub {
     if (this.disposed) return;
     this.disposed = true;
     this.registry.dispose();
+    this.queries.dispose();
     this.sockets.dispose();
     this.feed.clear();
     this.policy.clear();
