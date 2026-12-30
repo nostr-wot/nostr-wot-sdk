@@ -17,7 +17,9 @@ export default defineConfig({
     "esm",
     "cjs"
   ],
-  "dts": {"compilerOptions": {"rootDir": "../.."}},
+  // Bundle runtime and declaration imports from the same workspace source.
+  "noExternal": [/^@nostr-wot\/wot($|\/)/],
+  "dts": {"resolve": [/^@nostr-wot\/wot($|\/)/], "compilerOptions": {"rootDir": "../.."}},
   "tsconfig": "tsconfig.build.json",
   "clean": true,
   "sourcemap": true,
@@ -29,7 +31,6 @@ export default defineConfig({
     "nostr-tools",
     "@noble/hashes",
     "react-dom",
-    "@nostr-wot/wot",
     "react"
   ]
 });

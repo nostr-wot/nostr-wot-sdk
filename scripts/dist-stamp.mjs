@@ -127,7 +127,7 @@ function hashPath(hash, root, skip = () => false) {
 export function hashBuildInputs(pkg, { tools = toolVersions() } = {}) {
   const hash = createHash('sha256');
   const inputs = existsSync(join(pkg, 'finish-build.mjs'))
-    ? [...BUILD_INPUTS, 'finish-build.mjs', '../../docs/generated/sdk.json']
+    ? [...BUILD_INPUTS, 'finish-build.mjs', '../../docs/generated/sdk.json', '../wot/src', '../wot/package.json']
     : BUILD_INPUTS;
   for (const input of inputs) {
     hash.update(input + ':');

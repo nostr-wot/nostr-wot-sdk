@@ -17,7 +17,7 @@ export function buildOrder(packages) {
   function visit(pkg, chain = []) {
     if (ordered.has(pkg)) return;
     if (chain.includes(pkg.name)) throw new Error('Package cycle: ' + [...chain, pkg.name].join(' -> '));
-    for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+    for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies', 'devDependencies']) {
       for (const [name, range] of Object.entries(pkg[field] ?? {})) {
         const dependency = byName.get(name);
         if (!dependency) {
