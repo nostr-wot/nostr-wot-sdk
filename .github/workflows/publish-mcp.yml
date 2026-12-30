@@ -1,0 +1,49 @@
+name: Publish MCP server
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcp-registry
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Match the release tag and public npm package
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./server.json').version")"
+          tag="nostr-wot-sdk@$version"
+          git merge-base --is-ancestor "$tag" HEAD
+          git diff --exit-code "$tag" HEAD -- server.json packages/sdk/package.json
+          test "$(npm view "$tag" mcpName)" = "$(node -p "require('./server.json').name")"
+          test "$(npm view "$tag" gitHead)" = "$(git rev-parse "$tag^{commit}")"
+      - name: Publish with the repository identity
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 -o publisher.tar.gz https://github.com/modelcontextprotocol/registry/releases/download/v1.8.63/mcp-publisher_linux_amd64.tar.gz
+          echo 'f941fe70294f400d98705b584c889d68172409eca22b392cc1e0a59eaf2ae043  publisher.tar.gz' | sha256sum --check
+          tar -xzf publisher.tar.gz mcp-publisher
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/mcp-publisher" validate server.json --offline
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   Nip07Signer,
   isNip07Available,
@@ -15,7 +15,9 @@ export function Nip07Method({
   onError,
   onAttached,
   icon,
+  copy,
 }: {
+  copy?: { label: string; hint: string };
   onError: (msg: string) => void;
   onAttached: (
     signer: NostrSigner,
@@ -26,11 +28,12 @@ export function Nip07Method({
   icon?: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
 
   const click = async () => {
     if (!isNip07Available()) {
       onError(
-        "No NIP-07 extension detected. Install Alby, nos2x, or another Nostr signer extension and reload.",
+        "No NIP-07 extension detected. Install the Nostr WoT extension (nostr-wot.com/download), Alby, nos2x or another Nostr signer and reload.",
       );
       return;
     }
@@ -38,9 +41,9 @@ export function Nip07Method({
     try {
       const signer = new Nip07Signer();
       const pubkey = await signer.getPublicKey();
-      await onAttached(signer, pubkey);
+      if (button.current) await onAttached(signer, pubkey);
     } catch (err) {
-      onError(err instanceof Error ? err.message : String(err));
+      if (button.current) onError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -48,6 +51,7 @@ export function Nip07Method({
 
   return (
     <button
+      ref={button}
       type="button"
       className="nui-method-button"
       onClick={click}
@@ -57,10 +61,10 @@ export function Nip07Method({
       <span className="nui-method-icon" aria-hidden>{icon ?? "🔌"}</span>
       <span className="nui-method-text">
         <span className="nui-method-label">
-          Browser extension
+          {copy?.label ?? "Browser extension"}
           {busy && <span className="nui-spinner" style={{ marginLeft: 8 }} />}
         </span>
-        <span className="nui-method-hint">NIP-07 — Alby, nos2x, Flamingo</span>
+        <span className="nui-method-hint">{copy?.hint ?? "NIP-07: Nostr WoT, Alby, nos2x"}</span>
       </span>
     </button>
   );

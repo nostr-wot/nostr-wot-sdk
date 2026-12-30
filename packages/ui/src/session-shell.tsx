@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
+import { ModalTheme } from './modal-theme';
 import {
   NostrSessionProvider as BaseProvider,
   useLogin,
@@ -71,7 +72,7 @@ export function NostrSessionProvider({
           {...(theme !== "system" ? { "data-nui-theme": theme } : {})}
         >
           {autoRestore && <AutoRestore />}
-          {children}
+          <ModalTheme.Provider value={theme}>{children}</ModalTheme.Provider>
         </div>
       </SignerStorageProvider>
     </BaseProvider>

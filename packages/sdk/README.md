@@ -7,7 +7,7 @@ Build Nostr applications in TypeScript with Web of Trust, public profiles, notes
 Alice follows Bob, who follows Carol. Find the two-hop path on a local graph. Change maxHops to 1 to see an unreached result.
 
 ```sh
-npm install nostr-wot-sdk@4.0.1
+npm install nostr-wot-sdk@4.0.2
 ```
 
 Save as `quickstart.mts`.
@@ -51,7 +51,7 @@ Use `nostr-wot-sdk/react` in React clients. Install `@nostr-wot/dm` for messagin
 
 ## CLI and read-only MCP server
 
-Run `npx -y nostr-wot-sdk@4.0.1 demo --json` for a two-hop result. Search the installed recipes with `npx nostr-wot docs search profile --json`. Launch the stdio MCP server with `npx nostr-wot mcp --demo`. [Configure the four tools](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/agents.md#read-only-mcp-server).
+Run `npx -y nostr-wot-sdk@4.0.2 demo --json` for a two-hop result. Search the installed recipes with `npx nostr-wot docs search profile --json`. Launch the stdio MCP server with `npx nostr-wot mcp --demo`. [Configure the four tools](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/agents.md#read-only-mcp-server).
 
 ## Resources
 

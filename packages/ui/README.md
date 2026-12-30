@@ -9,6 +9,8 @@ Add a React login button, modal or inline widget. By default the UI keeps signer
 | `<NostrSessionProvider>` | Holds the active signer + pubkey; sets the `data-nui-root` styling scope |
 | `<LoginButton>` | Pill button that opens the login modal; renders nothing once signed in |
 | `<LoginModal>` | Portal-based modal wrapping the login widget |
+| `<GuidedLoginModal>` | Temporary signer, backup, import confirmation, profile setup and signing-only mode |
+| `<SignInProgress>` | The login widget's themed status for apps that finish signing in on their own screen. Pass a localized label as children. |
 | `<LoginWidget>` | Inline form: NIP-07 / NIP-46 / generate / import |
 
 Use a browser extension or NIP-46 signer to keep private keys outside your app. The optional generate and import flows put keys in the application process. Limit the available methods when you only need external signing.
@@ -226,6 +228,34 @@ The `nip46` method has two pairing flows, switchable via tabs in the UI:
 
 Auth-URL prompts (`"Approve in your signer app"`) appear automatically as a green banner above the QR/form when the bunker requests user approval mid-flow. The banner links straight to the URL the bunker provided.
 
+#### Guided onboarding and profile edits
+
+Use `GuidedLoginModal` under `NostrSessionProvider` for a dialog that owns a temporary signer. It never adopts that signer into the shared session. It keeps pairing state in memory and releases the signer on cancellation, unmount or successful completion. Use the original `LoginModal` for a persistent session or when the app needs pairing material for its own vault.
+
+```tsx
+<GuidedLoginModal
+  open={open} onClose={close}
+  guide={{ ...labels, setup: controls => <Backup {...controls} /> }}
+  confirmImport={({ confirm, back }) => <ImportNotice confirm={confirm} back={back} />}
+  profile={{
+    required: true,
+    isMissing: async key => (await readProfile(key)) === null,
+    publish: publishProfile,
+    errorMessage: explainProfileError,
+    render: controls => <ProfileForm {...controls} />,
+  }}
+  onComplete={async ({ signer, pubkey, signal }) => authenticate(signer, pubkey, signal)}
+/>
+```
+
+The host provides localized `guide` slots as for `LoginModal`. Treat `setup` as trusted UI: its controls include the private key. Call `download`, `acknowledge(true)` and `finish` in that order. The dialog enforces both backup checks. The optional import notice must call `confirm` before the imported signer can be used.
+
+`ProfileSetupControls` provides the draft (`name`, `about`, `images`, setters and preparation flags), `publish`, `back`, `busy`, `error`, and `enter` for the final `ready` screen. Render a skip action only when `skip` exists. `required` defaults to false. When true, a generated key needs a nonblank name and a successful publish before entry. Existing accounts only see optional setup when `isMissing` resolves to `true`; a failed lookup bypasses setup. Omit `profile` to proceed directly after backup. The host's `ProfilePublisher` owns relay selection, media uploads, checking for concurrent changes and verifying the signed event. Resolve with the published `{ metadata, ... }` snapshot after relay acceptance, or reject to allow retry.
+
+For editing, mount `useProfileEditor({ pubkey, read, publish, errorMessage, readError, wrongAccount })` in a parent keyed by pubkey. Call `sign()` to enter `stage === 'sign'`. Render the guided dialog with `signing={{ pubkey, onMismatch: editor.mismatch }}`, `onComplete={editor.save}`, `onClose={editor.back}` and `closeOnSuccess={false}`. This excludes generation and checks the signer key before handing it the draft. `editor.switchAccount()` enters `stage === 'switch'`: omit `signing` and supply the application's authentication callback. Dismissing either picker with `editor.back()` preserves the original draft. A mode change starts a fresh picker.
+
+Await all work in `onComplete` and honor the account's abort signal. The dialog calls `onClose` on success unless `closeOnSuccess={false}` is set for a host that replaces it. `useProfileShare(pubkey, npub => profileURL, manualCopy)` provides `npub`, `url`, `copyNpub()`, `share(title)` and `copied`. Share falls back to copying the URL unless the user cancelled.
+
 #### Profile setup
 
 Pass `profileSetup` to extend the "Generate" flow with a second step asking for `name`, `about`, and `picture`. If the user submits nonempty profile data, the UI attempts to publish a public kind 0 event to `profileRelays`. Skipping this step sends no profile. Login can still succeed if a relay declines the event.
@@ -248,7 +278,7 @@ Import `useKEKSigner` from `nostr-wot-sdk/react` when deriving an encrypted cach
 
 | Method | What it does | Persistence |
 |---|---|---|
-| `nip07` | Connects to `window.nostr` (Alby, nos2x, …) | Extension handles its own permissions |
+| `nip07` | Connects to `window.nostr` (Nostr WoT, Alby, nos2x, …) | Extension handles its own permissions |
 | `nip46` | Pastes a `bunker://` URI; pairs with the remote signer | Pairing credentials are ephemeral unless you configure storage |
 | `generate` | Generates a fresh keypair on-device; shows nsec/npub for backup, optional download | Remembering the key requires both a storage adapter and user opt-in |
 | `import` | Pastes nsec or 64-char hex private key | Same as `generate` |
@@ -372,6 +402,8 @@ GNU General Public License version 3 only (`GPL-3.0-only`) — see [LICENSE](LIC
 
 ## NIP-46 connection actions
 
-`LoginWidget` and `LoginModal` accept `nip46Connection` (type `Nip46ConnectionOptions`). It configures native signer and clipboard actions with `labels` (`openSigner`, `pasteUri`, `copyUri`, `copied`, `copyFailed`, `fallbackHint`), `signerHref(uri, userAgent)`, optional `copyUri(uri): Promise<boolean>`, and `copyOnOpen`. `Nip46Method` accepts the same object as `connectionOptions`.
+`LoginWidget` and `LoginModal` accept `nip46Connection` (type `Nip46ConnectionOptions`). It configures native signer and clipboard actions with `labels` (`openSigner`, `pasteUri`, `copyUri`, `copied`, `copyFailed`, `fallbackHint`, `regenerate`, `qrCopy`, `signerHint`), `signerHref(uri, userAgent)`, optional `copyUri(uri): Promise<boolean>`, and `copyOnOpen`. `Nip46Method` accepts the same object as `connectionOptions`.
 
 The QR view always renders one signer link. Clipboard actions copy the original Nostr Connect URI even when `signerHref` returns a platform-specific intent, and report failure when the clipboard is absent or rejects. Each new pairing URI resets the copy state. `.nui-qr-actions` styles the clipboard action container; applications may use responsive CSS without changing the SDK-owned DOM.
+
+The QR itself is a copy button. A separate 44 px button in its center cancels the old pairing and generates a new connection URI without copying it. Let `.nui-qr-surface` center both buttons in the same grid cell. Keep the code at its intrinsic size when space permits so its modules occupy whole pixels. The QR uses high error correction and a four-module quiet zone. The signer link is the primary action; QR and clipboard controls share an accessible status message. The mode switcher supports arrow keys, Home and End.

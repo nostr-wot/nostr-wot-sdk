@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   finalizeEvent,
   generateSecretKey,
@@ -15,6 +15,7 @@ import {
   type SignerStorage,
 } from "../../signer-storage";
 import { useSignerStorage } from "../../signer-storage-context";
+import { downloadKeyFile } from "../key-file";
 
 export interface GenerateMethodExtras {
   /** The freshly generated nsec (bech32). */
@@ -22,6 +23,17 @@ export interface GenerateMethodExtras {
 }
 
 export interface GenerateMethodProps {
+  /** Trusted host UI, in place of the built-in backup and profile forms. Never persist or log nsec.
+   * The host owns profile publication. The SDK still enforces download and acknowledgement. */
+  renderSetup?: (controls: {
+    nsec: string;
+    downloaded: boolean;
+    download: () => void;
+    acknowledged: boolean;
+    acknowledge: (checked: boolean) => void;
+    back: () => void;
+    finish: () => Promise<void>;
+  }) => ReactNode;
   showRememberToggle?: boolean;
   onError: (msg: string) => void;
   onAttached: (
@@ -34,6 +46,11 @@ export interface GenerateMethodProps {
   profileSetup?: boolean;
   /** Relays to publish the profile to. Defaults to a small built-in set. */
   profileRelays?: string[];
+  /** When true, the key file (a .txt with the nsec, which `ImportMethod` reads back) is the
+   *  step's main action and Continue stays off until it has been downloaded. Default false. */
+  requireKeyDownload?: boolean;
+  /** Names the key file `<prefix>-<npub>.txt` (an app's name, say). Default `nostr-key-<npub start>.txt`. */
+  keyFilePrefix?: string;
 }
 
 const DEFAULT_PROFILE_RELAYS = [
@@ -44,16 +61,20 @@ const DEFAULT_PROFILE_RELAYS = [
 ];
 
 export function GenerateMethod({
+  renderSetup,
   showRememberToggle = true,
   onError,
   onAttached,
   onBack,
   profileSetup = false,
   profileRelays = DEFAULT_PROFILE_RELAYS,
+  requireKeyDownload = false,
+  keyFilePrefix,
 }: GenerateMethodProps) {
   const storage = useSignerStorage();
   const [acknowledged, setAcknowledged] = useState(false);
   const canRemember = showRememberToggle && storage !== noSignerStorage;
+  const [downloaded, setDownloaded] = useState(false);
   const [remember, setRemember] = useState(false);
   const [step, setStep] = useState<"backup" | "profile">("backup");
   const [publishing, setPublishing] = useState(false);
@@ -77,16 +98,12 @@ export function GenerateMethod({
   };
 
   const download = () => {
-    const blob = new Blob(
-      [`Nostr private key (nsec)\n\n${generated.nsec}\n\nPublic key (npub)\n\n${generated.npub}\n\nKEEP THIS FILE PRIVATE.\n`],
-      { type: "text/plain" },
-    );
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `nostr-key-${generated.npub.slice(0, 12)}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadKeyFile(generated.nsec, generated.npub, keyFilePrefix);
+    if (requireKeyDownload) setAcknowledged(false);
+    setDownloaded(true);
+  };
+  const acknowledge = (checked: boolean) => {
+    setAcknowledged(checked && (!requireKeyDownload || downloaded));
   };
 
   const attach = async () => {
@@ -150,6 +167,15 @@ export function GenerateMethod({
       setPublishing(false);
     }
   };
+
+  if (renderSetup) {
+    return renderSetup({
+      nsec: generated.nsec, downloaded, download, acknowledged, acknowledge, back: onBack,
+      finish: async () => {
+        if (acknowledged && (!requireKeyDownload || downloaded)) await attach();
+      },
+    });
+  }
 
   if (step === "profile") {
     return (
@@ -256,17 +282,37 @@ export function GenerateMethod({
           <button type="button" className="nui-back" onClick={() => copy(generated.nsec)}>
             Copy nsec
           </button>
-          <button type="button" className="nui-back" onClick={download}>
-            Download .txt
-          </button>
+          {!requireKeyDownload && (
+            <button type="button" className="nui-back" onClick={download}>
+              Download .txt
+            </button>
+          )}
         </div>
       </div>
+
+      {requireKeyDownload && (
+        <button
+          type="button"
+          className="nui-login-button nui-key-download"
+          data-done={downloaded}
+          onClick={download}
+          style={{ width: "100%", justifyContent: "center" }}
+        >
+          {downloaded ? "Download again" : "⬇ Download your key file"}
+        </button>
+      )}
+      {requireKeyDownload && !downloaded && (
+        <p className="nui-key-download-hint" style={{ margin: 0, fontSize: 13, color: "var(--nui-muted)" }}>
+          Download the file to continue. Keep it private and check where it was saved.
+        </p>
+      )}
 
       <label className="nui-warning" style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
         <input
           type="checkbox"
           checked={acknowledged}
-          onChange={(e) => setAcknowledged(e.target.checked)}
+          disabled={requireKeyDownload && !downloaded}
+          onChange={(e) => acknowledge(e.target.checked)}
           style={{ marginTop: 3 }}
         />
         <span>
@@ -296,7 +342,7 @@ export function GenerateMethod({
         type="button"
         className="nui-login-button"
         onClick={continueToNext}
-        disabled={!acknowledged}
+        disabled={!acknowledged || (requireKeyDownload && !downloaded)}
         style={{ width: "100%", justifyContent: "center" }}
       >
         Continue

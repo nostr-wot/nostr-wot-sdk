@@ -1,5 +1,9 @@
 # @nostr-wot/ui
 
+## 3.1.0
+
+Add optional guided sign-in with temporary signers, key backup and import confirmation, profile setup and an accessible progress indicator. Center the NIP-46 refresh button on the QR code and keep it separate from the copy action.
+
 ## 3.0.0
 
 Connect login controls to the shared SDK session. Persistence now requires an explicit storage adapter. Local signer generation and import use the identity package.

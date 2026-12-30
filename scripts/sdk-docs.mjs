@@ -112,6 +112,22 @@ function snippet(task) {
 
 const links = tasks.map(task => '- [' + task.title + '](' + task.url + ')').join('\n');
 const catalog = { version, package: sdk.name, tasks };
+const server = {
+  $schema: 'https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json',
+  name: sdk.mcpName,
+  title: 'Nostr WoT SDK',
+  description: 'Search Nostr SDK recipes and query profiles and Web of Trust distances on a read-only demo graph.',
+  repository: { url: repository, source: 'github' },
+  websiteUrl: site + '/docs/sdk',
+  version,
+  packages: [{
+    registryType: 'npm', identifier: sdk.name, version, transport: { type: 'stdio' },
+    packageArguments: [{ type: 'positional', value: 'mcp' }, { type: 'positional', value: '--demo' }],
+  }],
+};
+assert.equal(server.name, 'io.github.nostr-wot/nostr-wot-sdk');
+output('server.json', JSON.stringify(server, null, 2));
+output('docs/agents.md', read('docs/agents.md').replace(/nostr-wot-sdk@\d+\.\d+\.\d+/g, sdk.name + '@' + version));
 if (!checking) mkdirSync(join(root, generated), { recursive: true });
 output(generated + '/sdk.json', JSON.stringify(catalog, null, 2));
 for (const task of tasks) {
