@@ -45,7 +45,7 @@
     "check:dist": "node ../../scripts/dist-stamp.mjs check"
   },
   "dependencies": {
-    "@nostr-wot/identity": "^1.1.0"
+    "@nostr-wot/identity": "^2.0.0"
   },
   "sideEffects": false,
   "deprecated": "Use @nostr-wot/identity/vault instead. The implementation moved to @nostr-wot/identity; this package only forwards the existing API. See https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/package-migration.md"

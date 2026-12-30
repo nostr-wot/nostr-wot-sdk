@@ -45,10 +45,13 @@ function check(dependencies, version) {
   const resolved = installed('nostr-tools').version;
   if (version !== 'latest') assert.equal(resolved, version);
 
+  const inventory = {};
   const entries = [];
   const assets = [];
   for (const { manifest } of packages) {
-    const { name, exports, main } = installed(manifest.name);
+    const { name, exports, main, version: published } = installed(manifest.name);
+    assert.equal(published, manifest.version);
+    inventory[name] = { version: published, imports: {} };
     // A mismatched internal range can silently install an older registry
     // release under the workspace, leaving our packed dependency untested.
     for (const dep of [...Object.keys(dependencies), 'nostr-tools']) {
@@ -66,13 +69,23 @@ function check(dependencies, version) {
   assert(entries.length > 0, 'No public entrypoints found');
   const imports = entries.map((entry, i) => `import * as api${i} from ${JSON.stringify(entry)};`).join('\n');
   writeFileSync(join(consumer, 'consumer.mjs'), `
-    import { accessSync } from 'node:fs';
+    import { accessSync, writeFileSync } from 'node:fs';
     ${imports}
+    const inventory = ${JSON.stringify(inventory)};
+    for (const entry of ${JSON.stringify(entries)}) {
+      const name = entry.startsWith('@') ? entry.split('/').slice(0, 2).join('/') : entry.split('/')[0];
+      inventory[name].imports[entry] = Object.keys(await import(entry)).sort();
+    }
+    writeFileSync('exports.json', JSON.stringify(inventory, null, 2) + '\\n');
     for (const asset of ${JSON.stringify(assets)}) accessSync(new URL(import.meta.resolve(asset)));
   `);
   writeFileSync(join(consumer, 'consumer.mts'), imports);
   console.log(`Checking ${entries.length} packed ESM imports with nostr-tools@${resolved}`);
   execFileSync(process.execPath, ['consumer.mjs'], options);
+  const snapshot = join(root, 'docs/generated/exports.json');
+  const found = readFileSync(join(consumer, 'exports.json'), 'utf8');
+  if (version !== 'latest' && process.argv.includes('--update')) writeFileSync(snapshot, found);
+  assert.equal(found, readFileSync(snapshot, 'utf8'), 'Run npm run docs:exports after changing the public API');
   execFileSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'),
     '--strict', '--noEmit', '--skipLibCheck', 'false', '--module', 'NodeNext',
     '--moduleResolution', 'NodeNext', '--target', 'ES2022', '--jsx', 'react-jsx', 'consumer.mts'], options);

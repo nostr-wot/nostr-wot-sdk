@@ -52,8 +52,8 @@
     "check:dist": "node ../../scripts/dist-stamp.mjs check"
   },
   "dependencies": {
-    "@nostr-wot/wot": "^3.0.1",
-    "nostr-wot-sdk": "^3.0.1"
+    "@nostr-wot/wot": "^4.0.0",
+    "nostr-wot-sdk": "^4.0.0"
   },
   "sideEffects": false,
   "keywords": [

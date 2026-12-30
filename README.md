@@ -1,90 +1,80 @@
 # Nostr WoT SDK
 
-TypeScript libraries for building Nostr applications and signers: read and publish social data, connect a signing backend, manage encrypted accounts, send private messages, take Lightning payments, and query a Web of Trust.
+Build Nostr applications in TypeScript with Web of Trust, public profiles, notes, follows and relay subscriptions. Start with a local graph in Node.js 24. This example needs no credentials or network access after installation.
 
-**Package consolidation:** the maintained public surface is reduced from 18 packages to eight. Eleven former package names remain compatibility wrappers (19 workspaces including the new identity package); npm deprecation follows publication of their replacements. See the [migration guide](docs/package-migration.md).
+## Measure Nostr follow distance in TypeScript
 
-## Choose a package
+Alice follows Bob, who follows Carol. Find the two-hop path on a local graph. Change maxHops to 1 to see an unreached result.
 
-| Package | Use it for |
-| --- | --- |
-| [`nostr-wot-sdk`](packages/sdk/README.md) | Relay connections, profiles, notes, follows, cache and React session hooks, NIP-07/46 signer clients, Blossom uploads, and portable storage ports. Import individual modules such as `nostr-wot-sdk/data`. |
-| [`@nostr-wot/identity`](packages/identity/README.md) | Building a signer or account manager: seed derivation, encrypted vaults and passkey recovery, permissions, approval and signing, and a NIP-46 responder. |
-| [`@nostr-wot/wot`](packages/wot/README.md) | Query an Oracle for follow distance or crawl a local IndexedDB graph with `/graph`. |
-| [`@nostr-wot/dm`](packages/dm/README.md) | NIP-17 gift-wrapped messages, legacy NIP-04, inbox caching, read cursors, and React hooks. |
-| [`@nostr-wot/wallet`](packages/wallet/README.md) | NIP-47 wallet connections, invoice payments, and NIP-57 zaps. |
-| [`@nostr-wot/auth`](packages/auth/README.md) | HTTP login with NIP-98, challenge verification, JWT sessions, and Web/Next.js handlers. |
-| [`@nostr-wot/ui`](packages/ui/README.md) | React login button, modal or inline widget with extension, bunker, generated-key and imported-key flows. |
-| [`@nostr-wot/pq`](packages/pq/README.md) | Seed-derived ML-KEM/ML-DSA identity keys, attestations and hybrid encrypted envelopes. |
-
-Install packages; import their subpaths. For example, `npm install nostr-wot-sdk` provides `nostr-wot-sdk/data`, but `npm install nostr-wot-sdk/data` is not a package install. Add the capability packages your application actually imports and their required peers.
-
-```bash
-# Data and signing in a browser or a compatible server runtime
-npm install nostr-wot-sdk nostr-tools
-
-# React login; use the same React instance throughout your app
-npm install @nostr-wot/ui nostr-wot-sdk nostr-tools react react-dom
-
-# A signer host with portable account and vault management
-npm install @nostr-wot/identity nostr-wot-sdk nostr-tools
-
-# Add only the capabilities you need
-npm install @nostr-wot/dm @nostr-wot/wallet @nostr-wot/wot
+```sh
+npm install nostr-wot-sdk@4.0.0
 ```
 
-## Read a profile
+Save as `quickstart.mts`.
 
 ```ts
-import { fetchProfile, setDefaultRelays } from 'nostr-wot-sdk/data';
+import { createClient } from 'nostr-wot-sdk';
+import { demoGraph } from 'nostr-wot-sdk/testing';
 
-setDefaultRelays(['wss://relay.damus.io', 'wss://nos.lol']);
-const profile = await fetchProfile(userPubkey); // user's 64-character hex public key
-console.log(profile);
+const { source, alice, carol } = demoGraph();
+const client = createClient({ trust: source });
+try {
+  const result = await client.trust.distance({ from: alice, to: carol, maxHops: 2 });
+  console.log(result.status === 'found' ? `${result.hops} hops` : result.status);
+} finally {
+  client.close();
+}
 ```
 
-## Connect an existing signer
+Run `node quickstart.mts` in the same directory.
 
-```ts
-import { Nip07Signer, isNip07Available } from 'nostr-wot-sdk/signers';
+Expected result
 
-if (!isNip07Available()) throw new Error('Install a NIP-07 signer extension');
-const signer = new Nip07Signer();
-const pubkey = await signer.getPublicKey();
-const event = await signer.signEvent({
-  kind: 1,
-  content: 'Hello from my app',
-  tags: [],
-  created_at: Math.floor(Date.now() / 1000),
-});
+```text
+2 hops
 ```
 
-Signing does not publish the event. Use the relay module when you are ready to publish. A signer client belongs in an app that requests signatures; `@nostr-wot/identity/signing` belongs in the host that owns accounts and decides whether requests are allowed.
+## Build an application
 
-## Runtime and security boundaries
+- [Measure Nostr follow distance in TypeScript](https://nostrwot.com/sdk/quickstart.md)
+- [Read a Nostr profile by npub](https://nostrwot.com/sdk/profile.md)
+- [Render trust distance with React](https://nostrwot.com/sdk/react.md)
+- [Check several authors in input order](https://nostrwot.com/sdk/batch.md)
+- [Handle an unavailable trust graph](https://nostrwot.com/sdk/outage.md)
+- [Subscribe to a profile and cancel](https://nostrwot.com/sdk/watch.md)
+- [Prepare an unsigned Nostr note](https://nostrwot.com/sdk/prepare.md)
+- [Handle a declined signing request](https://nostrwot.com/sdk/signer.md)
 
-Use `/react` entry points in React applications and install React separately. Browser extension signing requires `window.nostr`; the local graph requires IndexedDB. Server relay clients need a compatible WebSocket implementation. Portable identity code takes storage and host capabilities through explicit interfaces; React Native hosts must supply secure random values and the documented globals.
+Use one client per application or request scope. Supply relay URLs explicitly for public reads. Use a local graph to keep trust queries on the device or configure a remote Oracle that can see the requested keys. Close the client when finished. An application that injects a signer or transport remains responsible for its lifetime.
 
-The UI keeps login credentials ephemeral by default. Supply a protected `signerStorage` adapter when retaining private keys or pairing credentials. The vault provides encryption and scoped secret access, while your host owns unlock UI, transport identity, WebAuthn assertions and authorization. Review each module's defaults before integrating it.
+Use `nostr-wot-sdk/react` in React clients. Install `@nostr-wot/dm` for messaging, `@nostr-wot/wallet` for payments, `@nostr-wot/auth` for HTTP sessions and `@nostr-wot/ui` for login controls. Signer hosts use `@nostr-wot/identity` for account and approval management. Advanced post-quantum support lives in `@nostr-wot/pq`.
 
-## Guides
+## Resources
 
-- [Package and runtime guide](docs/package-guide.md): which module to use, installation, defaults and teardown.
-- [Migration guide](docs/package-migration.md): every retired name and its replacement.
-- [Passkey recovery](docs/passkey-recovery.md): provider storage, recovery records, explicit relay fallback, and telling derived from stored passkeys.
-- [Extension integration](docs/extension-shared-core.md): portable core versus browser-owned responsibilities.
+- [Documentation](https://nostrwot.com/docs/sdk)
+- [Interactive feed example](https://github.com/nostr-wot/nostr-wot-sdk/tree/main/examples/trust-feed)
+- [Machine-readable tasks](https://nostrwot.com/sdk/sdk.json)
+- [Agent guide](https://nostrwot.com/sdk/llms.txt)
+- [Migration guide](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/package-migration.md)
+- [Package guide](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/package-guide.md)
+- [Agent integration](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/agents.md)
 
-## Development and release
+## Run the feed example from source
 
-```bash
-npm install
+Use Node.js 24 and npm in a checkout of this repository. Build the packages before running examples or checking snippets.
+
+```sh
+npm ci
 npm run build
-npm test
-npm run build -w nostr-wot-sdk
+npm run example:build
 ```
 
-Build before packing or publishing: there is no publish hook that refreshes `dist/`. Follow the repository release preflight and changeset workflow so the verified build is the artifact published. Compatibility packages remain available to existing consumers; publish replacements successfully before adding npm deprecation notices. See [AGENTS.md](AGENTS.md) for repository conventions.
+Open `examples/trust-feed/dist/index.html` in a browser. Switch between one and two hops, then simulate a graph outage. The example runs offline and keeps posts visible when distance is unavailable.
 
-## License
+## Contribute
 
-GNU General Public License version 3 only (`GPL-3.0-only`). See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Edit the runnable files under [examples/recipes](examples/recipes) and the metadata in [scripts/sdk-docs.mjs](scripts/sdk-docs.mjs). Regenerate both READMEs, the Markdown guides and the machine-readable catalog with `node scripts/sdk-docs.mjs`. Run `node scripts/sdk-docs.mjs --check` to check for stale output and run the recipes against packed packages.
+
+See [contributing](CONTRIBUTING.md) and the [changelog](CHANGELOG.md).
+
+Licensed under [GPL-3.0-only](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/LICENSE). See the [notice](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/NOTICE).

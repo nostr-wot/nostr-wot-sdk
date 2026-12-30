@@ -1,7 +1,7 @@
 {
   "name": "nostr-wot-sdk",
-  "version": "3.0.2",
-  "description": "Nostr application tools: relays, profiles, notes, signer clients, file uploads and storage, with explicit subpath imports.",
+  "version": "4.0.0",
+  "description": "TypeScript client for Nostr profiles, feeds, relays and Web of Trust, with React hooks, a CLI and a read-only MCP server.",
   "author": "Leon Acosta <leon@nostr-wot.com>",
   "license": "GPL-3.0-only",
   "keywords": [
@@ -15,14 +15,19 @@
     "decentralized",
     "data",
     "outbox",
-    "nip-65"
+    "nip-65",
+    "typescript",
+    "nostr-client",
+    "mcp",
+    "cli",
+    "react"
   ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nostr-wot/nostr-wot-sdk.git",
     "directory": "packages/sdk"
   },
-  "homepage": "https://github.com/nostr-wot/nostr-wot-sdk#readme",
+  "homepage": "https://nostrwot.com/docs/sdk/core",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
@@ -243,17 +248,17 @@
     "test:run": "vitest run"
   },
   "dependencies": {
-    "@nostr-wot/wot": "^3.0.1",
+    "@nostr-wot/wot": "^4.0.0",
     "@noble/hashes": "^1.5.0",
-    "@nostr-wot/pq": "^1.0.0",
+    "@nostr-wot/pq": "^1.0.1",
     "nostr-tools": "^2.24.1"
   },
   "peerDependencies": {
     "react": ">=18",
-    "@nostr-wot/auth": "^5.0.1-next.0",
-    "@nostr-wot/dm": "^2.0.1-next.0",
-    "@nostr-wot/wallet": "^2.0.1-next.0",
-    "@nostr-wot/ui": "^2.0.1-next.0"
+    "@nostr-wot/auth": "^6.0.0",
+    "@nostr-wot/dm": "^3.0.0",
+    "@nostr-wot/wallet": "^3.0.0",
+    "@nostr-wot/ui": "^3.0.0"
   },
   "peerDependenciesMeta": {
     "react": {
