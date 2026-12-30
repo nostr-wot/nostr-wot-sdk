@@ -67,9 +67,9 @@ const relayList = await fetchRelayList("hex-pubkey");
 ```ts
 import { streamProfile } from "nostr-wot-sdk/data";
 
-for await (const entry of streamProfile("hex-pubkey")) {
-  // each yield is an updated ProfileEntry — useful for showing partial results
-}
+const stop = streamProfile(pubkey, entry => console.log(entry.name));
+// Call when the view unmounts.
+stop();
 ```
 
 ### Subscription coalescer
@@ -148,7 +148,7 @@ import {
 <NostrDataProvider
   relays={["wss://relay.damus.io", "wss://nos.lol"]}
   profileAggregators={["wss://purplepag.es"]}
-  persistence={{ namespace: "myapp", ttlMs: 86400_000 }}
+  cache={{ namespace: "myapp", ttlMs: 86400_000 }}
 >
   <App />
 </NostrDataProvider>;
@@ -160,7 +160,7 @@ function ProfileCard({ pubkey }: { pubkey: string }) {
 }
 ```
 
-`<NostrDataProvider>` configures defaults (relays, aggregators, persistence) on mount. If you're using `@nostr-wot/wot` or `nostr-wot-sdk`, prefer `<NostrSdkProvider>` instead — it wraps `<NostrDataProvider>` and adds opt-in WoT context.
+`<NostrDataProvider>` configures defaults (relays, aggregators, persistence) on mount. Add a WoT provider only when you need trust queries.
 
 ---
 

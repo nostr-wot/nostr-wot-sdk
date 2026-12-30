@@ -12,20 +12,15 @@ import {
 import type { NostrSigner } from "nostr-wot-sdk/signers";
 
 /**
- * Direct Messages — three kinds, in increasing order of privacy:
+ * Direct messages support two transports.
  *
- *   - **NIP-04** (legacy): kind 4, AES-CBC, leaks metadata (sender +
- *     recipient). Still widely deployed; use as fallback.
- *   - **NIP-44** v2: kind 14 wrapped in kind 1059 (gift wrap) per NIP-17,
- *     OR raw kind 14 if the participants agreed out-of-band. Hides
- *     content + sender, but recipient is still visible on-the-wire.
- *   - **NIP-17 sealed messages**: NIP-44 ciphertext sealed inside a
- *     gift-wrapped kind-1059 event. Hides BOTH sender and recipient
- *     from observers — the recipient is found via "to" tags on the
- *     gift wrap, but the inner sealed event has no metadata visible.
+ *   - NIP-04 (legacy) exposes the sender and recipient on a kind-4 event.
+ *   - NIP-17 wraps a sealed message in an ephemeral kind-1059 event. The
+ *     recipient is visible in its p tag, so publication must be confined
+ *     to the recipient's signed kind-10050 inbox list.
  *
  * This package provides:
- *   - `encryptDirectMessage` / `decryptDirectMessage` for kind-4 (legacy)
+ *   - `encryptNip04` / `decryptNip04` for kind-4 (legacy)
  *   - `sealAndGiftWrap` / `unwrapGiftWrap` for NIP-17 sealed messages
  *
  * `sealAndGiftWrap` also has an optional post-quantum mode (see `PqSealOptions`):
@@ -153,7 +148,7 @@ export interface SealAndGiftWrapOptions {
  *   3. Encrypt the seal with NIP-44 between an EPHEMERAL key and
  *      recipient → "gift wrap" (kind 1059, signed by ephemeral key).
  *
- * Returns the kind-1059 gift wrap, ready to publish to relays.
+ * Returns a kind-1059 gift wrap for the recipient’s kind-10050 inbox relays only.
  */
 export async function sealAndGiftWrap(
   signer: NostrSigner,

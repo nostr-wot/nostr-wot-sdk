@@ -1,3 +1,4 @@
+import { getPool } from "../pool";
 import { fastCollect } from "../internal/sub";
 import { relaysForAuthor } from "../outbox";
 import type { NoteEntry } from "./note";
@@ -15,6 +16,7 @@ export async function fetchNotesByAuthor(
   pubkey: string,
   options: { limit?: number; until?: number; relays?: string[]; onEvent?: (n: NoteEntry) => void } = {},
 ): Promise<NoteEntry[]> {
+  const pool = getPool();
   const limit = options.limit ?? 20;
   const relays = options.relays ?? (await relaysForAuthor(pubkey).catch(() => undefined)) ?? [];
   if (relays.length === 0) return [];
@@ -32,7 +34,7 @@ export async function fetchNotesByAuthor(
             createdAt: e.created_at, tags: e.tags,
           })
       : undefined,
-  });
+  }, pool);
   return events
     .map((e) => ({
       id: e.id, pubkey: e.pubkey, content: e.content,

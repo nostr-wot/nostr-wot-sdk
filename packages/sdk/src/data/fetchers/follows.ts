@@ -1,3 +1,4 @@
+import { getPool } from "../pool";
 import { fastNewest } from "../internal/sub";
 import { relaysForAuthor } from "../outbox";
 
@@ -15,9 +16,10 @@ export async function fetchFollows(
   pubkey: string,
   relays?: string[],
 ): Promise<FollowsEntry | null> {
+  const pool = getPool();
   const targetRelays = relays ?? (await relaysForAuthor(pubkey).catch(() => undefined));
   if (!targetRelays || targetRelays.length === 0) return null;
-  const event = await fastNewest(targetRelays, { kinds: [3], authors: [pubkey] });
+  const event = await fastNewest(targetRelays, { kinds: [3], authors: [pubkey] }, undefined, pool);
   if (!event) return null;
   const follows: string[] = [];
   const seen = new Set<string>();

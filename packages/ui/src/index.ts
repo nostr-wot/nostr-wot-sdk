@@ -50,6 +50,7 @@ export {
 // Pluggable signer storage — apps with stronger at-rest requirements
 // (encrypted IDB, WebAuthn-pinned KEK, etc.) implement this interface.
 export {
+  noSignerStorage,
   localStorageSignerStorage,
   SIGNER_STORAGE_KEY_NIP46,
   SIGNER_STORAGE_KEY_NSEC,

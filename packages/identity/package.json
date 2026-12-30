@@ -72,7 +72,7 @@
   "scripts": {
     "build": "tsup && node ../../scripts/dist-stamp.mjs stamp",
     "dev": "tsup --watch",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p test/tsconfig.consumer.json",
     "test": "vitest run",
     "test:run": "vitest run",
     "check:dist": "node ../../scripts/dist-stamp.mjs check"

@@ -92,7 +92,7 @@ Sets `data-nui-root` on its wrapper element so the default stylesheet can scope 
 
 #### Encrypted-at-rest storage (`signerStorage`)
 
-By default, persisted login state (NIP-46 pairing, remembered nsec) goes to plaintext localStorage. Apps with stronger requirements implement the `SignerStorage` interface and pass it to the provider:
+Pairing credentials and private keys are ephemeral by default. To offer remembered logins, supply protected storage through the `SignerStorage` interface. Existing plaintext records remain untouched. Use the legacy adapter explicitly to migrate or clear them.
 
 ```ts
 import type { SignerStorage } from "@nostr-wot/ui";

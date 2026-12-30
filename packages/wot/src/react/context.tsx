@@ -65,12 +65,15 @@ export function WoTProvider({
       return null;
     }
   }, [
+    options.source,
     options.oracle,
     options.myPubkey,
     options.maxHops,
     options.timeout,
     options.fallback?.myPubkey,
     options.fallback?.oracle,
+    options.fallback?.timeout,
+    options.fallback?.maxHops,
   ]);
 
   const value = useMemo<WoTContextValue>(

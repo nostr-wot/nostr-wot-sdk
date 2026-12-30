@@ -86,7 +86,7 @@
   },
   "peerDependencies": {
     "react": ">=16.8.0",
-    "nostr-tools": ">=2.0.0",
+    "nostr-tools": "^2.24.1",
     "nostr-wot-sdk": "^3.0.1-next.0"
   },
   "peerDependenciesMeta": {
@@ -102,7 +102,9 @@
     "vitest": "^4.0.18",
     "fake-indexeddb": "^6.0.0",
     "tsup": "^8.0.1",
-    "typescript": "^5.3.0"
+    "typescript": "^5.3.0",
+    "@testing-library/react": "^16.3.2",
+    "jsdom": "^29.1.0"
   },
   "dependencies": {}
 }

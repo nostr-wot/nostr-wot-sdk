@@ -52,7 +52,7 @@ Use ESM for identity entry points. Read each package's export map for CommonJS s
 
 ## Defaults that affect your integration
 
-The UI defaults to plaintext localStorage for remembered signer state. Supply protected storage before retaining secrets in a production application. Password vault encryption does not turn an empty password into protection. The vault's scoped callbacks must not externalize results before authorization has completed.
+The UI does not persist signer secrets by default. Supply protected storage before retaining secrets in a production application. Password vault encryption does not turn an empty password into protection. The vault's scoped callbacks must not externalize results before authorization has completed.
 
 NIP-17 inbox relay selection protects recipient metadata. Follow the DM package's discovery and failure behavior instead of adding arbitrary fallback publish relays. NIP-04 remains a legacy compatibility option. Unsupported post-quantum signing/encryption must be reported as a failure, never silently converted to classical encryption.
 

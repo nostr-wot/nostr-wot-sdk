@@ -45,7 +45,7 @@
     "version-packages": "changeset version && npm install --package-lock-only",
     "release": "node scripts/release-preflight.mjs && changeset publish",
     "test:layout": "node --test tests/package-layout.test.mjs",
-    "test:packed": "node scripts/test-packed-packages.mjs",
+    "test:packed": "node scripts/test-packed-packages.mjs && node scripts/test-public-contracts.mjs",
     "deprecate:compat": "node scripts/deprecate-compat.mjs"
   },
   "devDependencies": {
@@ -60,10 +60,10 @@
     "nostr-tools": "^2.24.1",
     "react": "^18.2.0",
     "react-dom": "^18.3.1",
+    "semver": "^6.3.1",
     "solid-js": "^1.9.0",
     "tsup": "^8.0.1",
     "typescript": "^5.3.0",
-    "vitest": "^4.0.18",
-    "semver": "^6.3.1"
+    "vitest": "^4.0.18"
   }
 }

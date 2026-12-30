@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { nip19 } from "nostr-tools";
 import { PrivateKeySigner, type NostrSigner } from "nostr-wot-sdk/signers";
-import { SIGNER_STORAGE_KEY_NSEC } from "../../signer-storage";
+import { noSignerStorage, SIGNER_STORAGE_KEY_NSEC } from "../../signer-storage";
 import { useSignerStorage } from "../../signer-storage-context";
 
 export interface ImportMethodExtras {
@@ -13,10 +13,12 @@ export interface ImportMethodExtras {
 }
 
 export function ImportMethod({
+  showRememberToggle = true,
   onError,
   onAttached,
   onBack,
 }: {
+  showRememberToggle?: boolean;
   onError: (msg: string) => void;
   onAttached: (
     signer: NostrSigner,
@@ -27,6 +29,7 @@ export function ImportMethod({
 }) {
   const storage = useSignerStorage();
   const [value, setValue] = useState("");
+  const canRemember = showRememberToggle && storage !== noSignerStorage;
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -53,7 +56,7 @@ export function ImportMethod({
         throw new Error("Paste an nsec1… or a 64-char hex private key.");
       }
       const signer = new PrivateKeySigner(secretKey);
-      if (remember) {
+      if (canRemember && remember) {
         try {
           await storage.setItem(SIGNER_STORAGE_KEY_NSEC, nsec);
         } catch {
@@ -89,7 +92,7 @@ export function ImportMethod({
         onChange={(e) => setValue(e.target.value)}
       />
 
-      <label
+      {canRemember && <label
         style={{
           display: "flex",
           gap: 8,
@@ -104,7 +107,7 @@ export function ImportMethod({
           onChange={(e) => setRemember(e.target.checked)}
         />
         Remember on this device
-      </label>
+      </label>}
 
       <button
         type="button"

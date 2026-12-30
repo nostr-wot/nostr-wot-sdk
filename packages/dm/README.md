@@ -12,7 +12,7 @@ Direct messages for Nostr — encryption primitives, a streaming inbox cache, an
 
 ```bash
 npm i @nostr-wot/dm nostr-wot-sdk nostr-tools
-# add nostr-wot-sdk/data + react if using /cache or /react
+# add React when using /react
 ```
 
 ---
@@ -50,7 +50,7 @@ const me = await signer.getPublicKey();
 // Send
 const inner = buildChatMessage(me, recipientPubkey, "hello");
 const giftWrap = await sealAndGiftWrap(signer, recipientPubkey, inner);
-// publish giftWrap (kind 1059) to recipient's read relays
+// Only publish this envelope to the recipient’s signed kind-10050 inboxes.
 
 // Receive
 const { message, senderPubkey } = await unwrapGiftWrap(signer, giftWrap);
@@ -80,24 +80,41 @@ A complete inbox subsystem: subscribes to inbound events, auto-decrypts via your
 import {
   initDMSession,
   subscribeInbox,
-  sendDM,
-  localStorageDMStorage,
+  sendDMWithReceipt,
+  closeDMSession,
 } from "@nostr-wot/dm/cache";
 
 const session = await initDMSession({
   myPubkey,
   signer,
   relays: ["wss://relay.damus.io", "wss://nos.lol"],
-  storage: localStorageDMStorage(),  // optional persistence
   discoverInboxRelays: true,         // auto-resolve kind 10050
 });
 
 const stop = subscribeInbox(session); // live; returns teardown
 
-await sendDM(session, partnerPubkey, "hi", { scheme: "nip17" }); // default
+try {
+  const receipt = await sendDMWithReceipt(session, partnerPubkey, "hi", { selfCopy: true });
+  console.log(receipt.relays, receipt.selfCopy?.status);
+} finally {
+  stop();
+  closeDMSession(session);
+}
 ```
 
-`subscribeInbox` opens three coalesced subscriptions: NIP-04 inbound (`#p == me`), NIP-04 outbound echo (`authors == me`), and NIP-17 gift wraps (`#p == me`). Every event is decrypted and ingested through the same `ingestMessage` pipeline — UI subscribers see one consistent stream.
+`sendDMWithReceipt` queries the session relays for the recipient’s signed kind 10050 event. The newest valid event controls the entire destination list. Only public WSS addresses in `relay` tags qualify. The session defaults and public NIP-65 write relays never supplement those destinations. A relay can see the recipient’s public key on each envelope. [NIP-17 publishing rules](https://github.com/nostr-protocol/nips/blob/master/17.md#publishing)
+
+Treat the message as pending until the promise resolves. The cache updates after one or more recipient relays accept the event. Check each relay’s `status` for `accepted`, `rejected`, or `unreachable`. Acknowledgement establishes relay acceptance only. It does not show whether the recipient read the message. The event-only `sendDM` follows the same routing and acceptance rules.
+
+| DMDeliveryError code | Handling |
+|---|---|
+| `DM_INBOX_MISSING` | No usable inbox was found. Wait for the recipient to announce one. |
+| `DM_DISCOVERY_FAILED` | Discovery failed before sending. Check connectivity. |
+| `DM_NOT_ACCEPTED` | No acknowledgement was received. Inspect `error.relays` before deciding whether to retry. |
+
+Opt in to multi-device history with `selfCopy: true`. The sender gets a separately sealed copy of the same rumor through the sender’s own kind 10050 relays. If `receipt.selfCopy?.status === "failed"`, the recipient’s relay already accepted its copy. Do not resend the message. When using post-quantum sealing, pass `selfCopy: { pq: { scheme: "pq", recipientKemKey: myKemKey } }` with the sender’s own key to avoid a downgrade. The legacy NIP-04 option rejects both PQ and sender-copy options.
+
+`subscribeInbox` reads NIP-04 on the session relays and gift wraps on the discovered inbox. Setting `discoverInboxRelays: false` changes only where to subscribe. Outbound NIP-17 delivery always looks up the recipient’s inbox.
 
 ### Inbox-relay discovery + publishing (kind 10050)
 
@@ -107,11 +124,11 @@ import { fetchInboxRelays, publishInboxRelays } from "@nostr-wot/dm/cache";
 // Where do my DMs go?
 const inbox = await fetchInboxRelays(myPubkey, defaultRelays);
 
-// Tell other clients where to send my DMs
-await publishInboxRelays(signer, /* publish to */ relays, /* inbox = */ inbox);
+// Announce the addresses you selected for private messages.
+await publishInboxRelays(signer, defaultRelays, selectedInboxRelays);
 ```
 
-Without a kind-10050, your NIP-17 DMs only arrive from senders who happen to share a relay with you.
+`fetchInboxRelays` returns an empty list if the account has no usable inbox. Publishing an inbox announcement requires at least one acknowledgement.
 
 ### Historical backfill
 
@@ -248,7 +265,7 @@ function Thread({ myPubkey, partnerPubkey }) {
 }
 ```
 
-`useDMSession` auto-subscribes to the inbox on mount and tears down on unmount. The returned `sendDM` is a stable callback bound to the session.
+`useDMSession` auto-subscribes to the inbox on mount and tears down on unmount. The session-bound `sendDM` resolves to void on acceptance. Choose `sendDMWithReceipt` for per-relay and sender-copy results. Both promises reject on delivery errors.
 
 ---
 
@@ -271,12 +288,14 @@ function Thread({ myPubkey, partnerPubkey }) {
 | `closeDMSession(session)` | Tear down subscriptions |
 | `clearDMSession(myPubkey, { storage?, clearStorage? })` | Wipe per-account state |
 | `subscribeInbox(session)` | Live decrypt loop; returns teardown |
-| `sendDM(session, partner, content, { scheme? })` | Publish + local-echo |
+| `sendDM(session, partner, content, options?)` | Return the recipient event after relay acceptance |
+| `sendDMWithReceipt(session, partner, content, options?)` | Return the event, relay outcomes and optional sender copy status |
+| `DMDeliveryError` | Delivery failure with a stable code and relay outcomes |
 | `persistDMSession(session)` | Manual snapshot to storage |
 | `backfillInbox(session, opts?)` | Historical walker |
-| `fetchInboxRelays(pubkey, fallback)` | Resolve kind 10050 |
+| `fetchInboxRelays(pubkey, discoveryRelays)` | Resolve kind 10050 |
 | `publishInboxRelays(signer, publishRelays, inboxRelays)` | Publish kind 10050 |
-| `relaysForPartner(partner, defaults)` | NIP-65 outbox merge |
+| `relaysForPartner(partner, defaults)` | NIP-65 outbox merge for legacy NIP-04 only |
 | `setReadCursor`, `markRead`, `getReadCursor`, `getReadCursors` | Read-state |
 | `getUnreadCount`, `getUnreadCounts`, `subscribeReadCursors` | Unread API |
 | `detectScheme(messages)` | NIP-04 vs NIP-17 prediction |

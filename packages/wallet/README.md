@@ -74,7 +74,7 @@ const { invoice, zapRequest } = await requestZapInvoice(signer, {
   comment: "great post",
   relays: ["wss://relay.damus.io"],
   lud16: "alice@getalby.com",      // optional; auto-discovered if omitted
-  zappedEventId: "abc...",         // for note zaps; omit for profile zaps
+  eventId: "abc...",         // for note zaps; omit for profile zaps
 });
 
 // Pay the invoice via NWC, WebLN, or any wallet
@@ -93,7 +93,7 @@ const { event, encoded } = await buildZapRequest(signer, {
   amountMsats: 21_000,
   comment: "...",
   relays,
-  zappedEventId,
+  eventId,
 });
 
 // Append `?nostr=${encoded}&amount=${amountMsats}&comment=...` to the

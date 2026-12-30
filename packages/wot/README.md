@@ -6,19 +6,11 @@ Web-of-Trust distance queries for Nostr. Query the public kind-3 follow graph th
 
 [nostr-wot-oracle](https://github.com/nostr-wot/nostr-wot-oracle), the Rust service behind the project's public instance at `https://wot-oracle.mappingbitcoin.com`, which is this package's default. Point `oracle` at your own deployment of that same service to self-host; the base may include a path prefix.
 
-The wire shapes come from that repository's [`docs/API.md`](https://github.com/nostr-wot/nostr-wot-oracle/blob/main/docs/API.md) and `src/api/http.rs`. Three of its guarantees shape this API:
+The [Oracle API](https://github.com/nostr-wot/nostr-wot-oracle/blob/main/docs/API.md) uses `GET /distance` and `POST /distance/batch`. The service sees the root public key and targets. Oracle search depth is clamped to 1 through 5.
 
-- **`hops: null` is not "no connection".** It means no route was found within the depth
-  searched in the currently indexed graph. `getDistance` returns `null` and `getDetails`
-  returns `null` for it.
-- **A 404 is not an answer.** The Oracle reports an unreached target on a 200, so a 404
-  is a route it does not serve. It raises `NotFoundError` rather than being read as "not
-  in the web of trust", because a wrong base URL would otherwise look like an empty
-  graph.
-- **`maxHops` is clamped to 1..5.** Outside that range the Oracle answers 400, so a
-  requested depth is brought into range before it is sent rather than failing the query.
-
-Requests go to `GET /distance` and `POST /distance/batch`. Nothing is sent to a path under `/api`.
+- A completed search with `hops: null` found no path within that depth in the current graph. A deeper or more complete graph could find one.
+- HTTP 404 raises `NotFoundError` for the missing route. Server outages and invalid responses raise `NetworkError`. Batch methods now reject on failure, so callers can distinguish unavailable data from an unreached target.
+- To keep queries local, pass `source: graph.asWoTSource()`. This applies to distance, details, membership, filtering, batches and React hooks. Even with an Oracle URL configured, this instance never queries it. Use a separate instance without a local source if you want to query an Oracle.
 
 ## Install
 
@@ -37,100 +29,69 @@ npm i @nostr-wot/wot nostr-tools
 
 ## Quick start
 
+This example sends two synthetic 64-character hexadecimal identifiers to the public Oracle. Use your own public keys to query a real relationship.
+
 ```ts
 import { WoT } from "@nostr-wot/wot";
 
-const wot = new WoT({
-  myPubkey: "hex-pubkey-of-the-user",
-  maxHops: 3,
-});
-
-const hops = await wot.getDistance("hex-target-pubkey");
-// → number of hops (e.g. 2) or null if not reachable within maxHops
-
-const inWoT = await wot.isInMyWoT("hex-target-pubkey");
-// → boolean
-```
-
-### Configuration
-
-```ts
-new WoT({
-  oracle?: string;   // Oracle API URL (default: https://wot-oracle.mappingbitcoin.com)
-  myPubkey?: string; // your pubkey (hex) — required for queries
-  maxHops?: number;  // default search depth (default: 3)
-  timeout?: number;  // request timeout in ms (default: 5000)
-  fallback?: { oracle?; myPubkey; maxHops?; timeout? };
-});
-```
-
-Per-query options are `{ maxHops?, timeout?, includeBridges? }`.
-
-## API surface
-
-```ts
-class WoT {
-  constructor(opts?: WoTOptions);
-
-  // Shortest hop distance to a target, or null if unreachable within maxHops.
-  getDistance(target: string, options?: QueryOptions): Promise<number | null>;
-
-  // Convenience boolean: is target within maxHops?
-  isInMyWoT(target: string, options?: QueryOptions): Promise<boolean>;
-
-  // Hop distance between any two pubkeys.
-  getDistanceBetween(from: string, to: string, options?: QueryOptions): Promise<number | null>;
-
-  // Batch reachability check → Map<pubkey, { pubkey, distance, inWoT }>.
-  batchCheck(targets: string[], options?: QueryOptions): Promise<Map<string, BatchResult>>;
-
-  // Keep only the pubkeys within your WoT.
-  filterByWoT(pubkeys: string[], options?: QueryOptions): Promise<string[]>;
-
-  // Distance, path count and mutual-follow flag. Pass `includeBridges` to also
-  // ask for the Oracle's `bridges`, which it omits unless requested.
-  getDetails(target: string, options?: QueryOptions): Promise<DistanceResult | null>;
-
-  // Batch hop distances (optionally with path counts).
-  getDistanceBatch(targets: string[], options?: boolean | DistanceBatchOptions): Promise<Record<string, ...>>;
-
-  getMyPubkey(): Promise<string>;
-  getOracle(): string;
+const wot = new WoT({ myPubkey: "a".repeat(64), maxHops: 3 });
+try {
+  const { distance } = await wot.lookup("b".repeat(64));
+  console.log(distance === null ? "No path within three hops" : { hops: distance });
+} catch (error) {
+  console.error("Trust lookup unavailable", error);
 }
 ```
 
+Set `oracle` to choose another endpoint. Pass `maxHops`, `timeout` in milliseconds or a cancellation `signal` as query options. A single remote lookup supports `includeBridges` to request meeting nodes along the search.
+
+## API surface
+
+| Method | Result |
+| --- | --- |
+| `lookup(target, options?)` | One object containing `pubkey`, `distance` and available `details`, using one query. |
+| `lookupBatch(targets, options?)` | JSON-ready array of the same objects, preserving order and repeated targets. |
+| `getDistance(target, options?)` | A hop count or `null` if the search did not reach the target. |
+| `getDetails(target, options?)` | Hop count and path count, optional mutual follow and bridges, or `null` if unreached. |
+| `isInMyWoT(target, options?)` | Whether the target was reached within the requested depth. |
+| `getDistanceBetween(from, to, options?)` | Distance between two keys. With a local source, `from` must match its known root. |
+| `batchCheck(targets, options?)` | A Map keyed by target containing `pubkey`, `distance` and `inWoT`. |
+| `getDistanceBatch(targets, options?)` | Object keyed by target with distances, or hop and path counts when `includePaths` is true. |
+| `filterByWoT(pubkeys, options?)` | Public keys reached within the requested depth. |
+| `getMyPubkey()`, `getOracle()` | The configured public key and Oracle URL. |
+
+All batch distance methods use bounded requests of up to 100 targets per POST in Oracle mode. With a custom local source that only reports distance, `lookup` returns `details: null`. Explicit path-count requests on a reached target require a source implementing `getDetails`. The built-in graph adapter provides this capability.
+
 ## React
 
-```tsx
-import {
-  WoTProvider,
-  useWoTInstance,
-  useIsInWoT,
-  useBatchWoT,
-} from "@nostr-wot/wot/react";
+Install React and mount one provider. The feed keeps author names visible while the Oracle is unavailable.
 
-function App() {
+```tsx
+import { WoTProvider, useBatchWoT } from "@nostr-wot/wot/react";
+
+export function App({ myPubkey, authors }: { myPubkey: string; authors: string[] }) {
   return (
     <WoTProvider options={{ myPubkey, maxHops: 3 }}>
-      <Feed />
+      <Feed authors={authors} />
     </WoTProvider>
   );
 }
 
-function TrustBadge({ pubkey }: { pubkey: string }) {
-  const { inWoT, loading } = useIsInWoT(pubkey, { maxHops: 2 });
-  if (loading) return null;
-  return inWoT ? <span>Trusted</span> : null;
-}
-
 function Feed({ authors }: { authors: string[] }) {
-  const { results } = useBatchWoT(authors);
-  // results: Map<pubkey, { distance, inWoT }>
-  return authors.map((pk) => (results.get(pk)?.inWoT ? <Note key={pk} pubkey={pk} /> : null));
+  const { results, loading, error } = useBatchWoT(authors);
+  if (loading) return <p>Checking follow distance…</p>;
+  return (
+    <>
+      {error && <p>Trust lookup unavailable. Showing all authors.</p>}
+      {authors.map(pk => error || results.get(pk.toLowerCase())?.inWoT
+        ? <p key={pk}>{pk}</p>
+        : null)}
+    </>
+  );
 }
 ```
 
-`useWoTInstance()` returns the underlying `WoT` instance for direct calls.
+`useWoT` reads distance and details together. `useIsInWoT` checks membership. Check each hook’s `loading` and `error` fields before interpreting the result. `useWoTInstance()` provides the same client for direct calls.
 
 ## Local graph
 
@@ -141,15 +102,19 @@ npm install @nostr-wot/wot nostr-wot-sdk nostr-tools
 ```ts
 import { WotGraph } from "@nostr-wot/wot/graph";
 
-const graph = new WotGraph({ namespace: "myapp", relays: ["wss://relay.damus.io"] });
-await graph.load();
-await graph.crawl(myPubkey, { maxHops: 2 });
-const distance = graph.getDistance(targetPubkey);
-// Stop outstanding crawl work when the owning view/session is disposed.
-graph.stop();
+export async function localDistance(myPubkey: string, targetPubkey: string) {
+  const graph = new WotGraph({ namespace: "myapp", relays: ["wss://relay.damus.io"] });
+  try {
+    await graph.load();
+    await graph.crawl(myPubkey, { maxHops: 2 });
+    return graph.getDistance(targetPubkey, 2);
+  } finally {
+    graph.destroy();
+  }
+}
 ```
 
-The local graph belongs to this package in the consolidation release. It previously shipped as `@nostr-wot/graph`. Install `nostr-wot-sdk` for its relay transport. Saved graphs are origin-scoped in IndexedDB; without IndexedDB the graph stays in memory. A crawl can be partial, and missing data is not proof of no social connection. See the [graph API guide](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/packages/graph/README.md) for depth limits, cancellation, errors, refresh behavior and React examples.
+`load()` reads the saved graph. Only the explicit crawl contacts relays. Graphs are origin-scoped in IndexedDB or held in memory where IndexedDB is unavailable. A crawl can be partial. See the [local graph guide](https://nostrwot.com/docs/sdk/wot/local-graph) for integration details.
 
 ## License
 

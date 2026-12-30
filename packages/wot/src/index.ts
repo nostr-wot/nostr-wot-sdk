@@ -8,6 +8,7 @@ export type {
   WoTLocalSource,
   QueryOptions,
   DistanceResult,
+  TrustLookup,
   DistanceBatchOptions,
   BatchResult,
 } from './types';

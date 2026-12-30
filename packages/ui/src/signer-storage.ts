@@ -3,7 +3,7 @@
  *   - NIP-46 pairing record (`@nostr-wot/ui:nip46`)
  *   - Remembered nsec for Generate/Import (`@nostr-wot/ui:nsec`)
  *
- * The default writes plaintext to `localStorage`. Apps that need
+ * The default never persists secrets. Applications that need
  * stronger at-rest guarantees (encrypted with a WebAuthn-pinned key,
  * IndexedDB-backed AES-GCM, server-side, etc.) implement this interface
  * and pass the instance to `<NostrSessionProvider signerStorage={...}>`.
@@ -16,7 +16,14 @@ export interface SignerStorage {
   removeItem(key: string): Promise<void> | void;
 }
 
-/** Default: plaintext localStorage. SSR-safe (returns null when window is absent). */
+/** No secret storage unless the host explicitly provides an adapter. */
+export const noSignerStorage: SignerStorage = Object.freeze({
+  getItem: () => null,
+  setItem: () => {},
+  removeItem: () => {},
+});
+
+/** Plaintext storage. Only use explicitly for legacy migration and cleanup. */
 export const localStorageSignerStorage: SignerStorage = {
   getItem(key) {
     if (typeof localStorage === "undefined") return null;

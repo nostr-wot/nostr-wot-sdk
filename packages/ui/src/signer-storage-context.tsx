@@ -2,12 +2,12 @@
 
 import { createContext, useContext, type ReactNode } from "react";
 import {
-  localStorageSignerStorage,
+  noSignerStorage,
   type SignerStorage,
 } from "./signer-storage";
 
 const SignerStorageContext = createContext<SignerStorage>(
-  localStorageSignerStorage,
+  noSignerStorage,
 );
 
 export function SignerStorageProvider({
@@ -25,7 +25,7 @@ export function SignerStorageProvider({
 }
 
 /**
- * Read the active `SignerStorage`. Defaults to plaintext localStorage
+ * Read the active `SignerStorage`. Defaults to no persistence
  * when no provider is mounted (so login methods still work in
  * minimal apps).
  */

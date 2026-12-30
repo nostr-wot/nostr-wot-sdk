@@ -1,61 +1,81 @@
-import type { Event as NostrEvent } from "nostr-tools";
+import { getEventHash, type Event, type UnsignedEvent } from "nostr-tools";
 import { getPool } from "nostr-wot-sdk/data";
+import { buildChatMessage, encryptNip04, sealAndGiftWrap } from "../index";
 import {
-  buildChatMessage,
-  encryptNip04,
-  sealAndGiftWrap,
-} from "../index";
+  DMDeliveryError, lookupInbox, publishWithReceipt, type DMSendReceipt, type DMTransport,
+} from "../delivery";
 import { relaysForPartner } from "./inbox";
 import { ingestMessage } from "./store";
-import type { DMMessage, DMSession, SendDMOptions } from "./types";
+import type { DMSession, SendDMOptions } from "./types";
 
-/**
- * Send a DM to `partnerPubkey`. Returns the on-the-wire event after
- * publishing to (your relays ∪ partner's NIP-65 write relays).
- *
- * The decrypted message is ALSO ingested into the local cache
- * immediately so the sender's UI sees the message without waiting for
- * the relay echo.
- */
+async function sendSelfCopy(
+  pool: DMTransport,
+  session: DMSession,
+  message: UnsignedEvent,
+  options: SendDMOptions,
+): Promise<DMSendReceipt["selfCopy"]> {
+  try {
+    const relays = await lookupInbox(pool, session.myPubkey, session.relays);
+    if (!relays.length) throw new DMDeliveryError("DM_INBOX_MISSING");
+    const copy = await sealAndGiftWrap(session.signer, session.myPubkey, message, {
+      pq: typeof options.selfCopy === "object" ? options.selfCopy.pq : undefined,
+    });
+    return { status: "accepted", relays: await publishWithReceipt(pool, relays, copy) };
+  } catch (error) {
+    return error instanceof DMDeliveryError
+      ? { status: "failed", code: error.code, relays: error.relays }
+      : { status: "failed", code: "DM_SELF_COPY_FAILED", relays: [] };
+  }
+}
+
+/** Publish the DM and cache only after at least one recipient relay acknowledges it. */
+export async function sendDMWithReceipt(
+  session: DMSession,
+  partnerPubkey: string,
+  content: string,
+  options: SendDMOptions = {},
+): Promise<DMSendReceipt> {
+  const scheme = options.scheme ?? "nip17";
+  if (scheme === "nip04" && (options.pq || options.selfCopy)) {
+    throw new Error("Post-quantum sealing and separate sender copies require NIP-17");
+  }
+  if (options.pq && options.selfCopy && (options.selfCopy === true || !options.selfCopy.pq)) {
+    throw new Error("A post-quantum sender copy requires the sender's own KEM key");
+  }
+  const pool = getPool();
+  const targets = scheme === "nip04"
+    ? await relaysForPartner(partnerPubkey, session.relays)
+    : await lookupInbox(pool, partnerPubkey, session.relays);
+  if (!targets.length && scheme !== "nip04") throw new DMDeliveryError("DM_INBOX_MISSING");
+
+  const inner = scheme === "nip04" ? undefined : buildChatMessage(session.myPubkey, partnerPubkey, content);
+  const event = inner
+    ? await sealAndGiftWrap(session.signer, partnerPubkey, inner, { pq: options.pq })
+    : await encryptNip04(session.signer, partnerPubkey, content);
+  const relays = await publishWithReceipt(pool, targets, event);
+  ingestMessage(session.myPubkey, {
+    id: inner ? getEventHash(inner) : event.id,
+    fromPubkey: session.myPubkey,
+    partnerPubkey,
+    content,
+    createdAt: inner?.created_at ?? event.created_at,
+    scheme,
+    raw: event,
+  });
+
+  const receipt: DMSendReceipt = { event, relays };
+  if (inner && options.selfCopy && partnerPubkey !== session.myPubkey) {
+    receipt.selfCopy = await sendSelfCopy(pool, session, inner, options);
+  }
+  return receipt;
+}
+
+/** Event-only compatibility API. Use sendDMWithReceipt for per-relay outcomes. */
 export async function sendDM(
   session: DMSession,
   partnerPubkey: string,
   content: string,
   options: SendDMOptions = {},
-): Promise<NostrEvent> {
-  const scheme = options.scheme ?? "nip17";
-  const targetRelays = await relaysForPartner(partnerPubkey, session.relays);
-  const pool = getPool();
-
-  let event: NostrEvent;
-  if (scheme === "nip04") {
-    event = await encryptNip04(session.signer, partnerPubkey, content);
-  } else {
-    const inner = buildChatMessage(session.myPubkey, partnerPubkey, content);
-    event = await sealAndGiftWrap(session.signer, partnerPubkey, inner, {
-      pq: options.pq,
-    });
-  }
-
-  // Local-echo: drop the plaintext into our own cache so the UI updates
-  // instantly. Use the inner event's id when sealed, the outer event's
-  // id otherwise — needs to match what the inbox subscription would see.
-  const localMsg: DMMessage = {
-    // For NIP-17 the inner event's id isn't computed here (we don't
-    // expose it from sealAndGiftWrap), so we use the gift-wrap id as a
-    // surrogate. The inbox dedupes by this id; when our own subscription
-    // surfaces the event later, it'll be seen-already and skipped.
-    id: scheme === "nip04" ? event.id : `local:${event.id}`,
-    fromPubkey: session.myPubkey,
-    partnerPubkey,
-    content,
-    createdAt: Math.floor(Date.now() / 1000),
-    scheme,
-    raw: event,
-  };
-  ingestMessage(session.myPubkey, localMsg);
-
-  // Publish (fire-and-forget; we don't block the UI on relay acks)
-  await Promise.allSettled(pool.publish(targetRelays, event));
-  return event;
+): Promise<Event> {
+  return (await sendDMWithReceipt(session, partnerPubkey, content, options)).event;
 }

@@ -1,6 +1,57 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useWoTContext } from './context';
 import type { DistanceResult, QueryOptions } from '../types';
+import type { WoT } from '../wot';
+
+type Query<T> = (wot: WoT, signal: AbortSignal) => Promise<T>;
+
+/** One active request per consumer, including refreshes and provider changes. */
+function useQuery<T>(query: Query<T>, skip: boolean, signal?: AbortSignal) {
+  const { wot } = useWoTContext();
+  const current = useRef<AbortController | null>(null);
+  const [state, setState] = useState<{
+    query: Query<T>;
+    instance: WoT | null;
+    value?: T;
+    error: Error | null;
+  } | null>(null);
+
+  const refetch = useCallback(() => {
+    current.current?.abort();
+    if (skip) return;
+    const controller = new AbortController();
+    current.current = controller;
+    const cancel = () => controller.abort();
+    if (signal?.aborted) cancel();
+    else signal?.addEventListener('abort', cancel, { once: true });
+    const run = async () => {
+      setState(null);
+      const key = { query, instance: wot };
+      try {
+        if (!wot) throw new Error('Invalid WoT provider configuration');
+        const value = await query(wot, controller.signal);
+        if (current.current === controller) setState({ ...key, value, error: null });
+      } catch (cause) {
+        const error = cause instanceof Error ? cause : new Error('Trust query failed');
+        if (current.current === controller) setState({ ...key, error });
+      } finally {
+        signal?.removeEventListener('abort', cancel);
+      }
+    };
+    void run();
+  }, [wot, query, skip, signal]);
+
+  useEffect(() => {
+    refetch();
+    return () => {
+      current.current?.abort();
+      current.current = null;
+    };
+  }, [refetch]);
+
+  const result = !skip && state?.query === query && state.instance === wot ? state : null;
+  return { value: result?.value, loading: !skip && !result, error: result?.error ?? null, refetch };
+}
 
 /**
  * Result from useWoT hook
@@ -48,16 +99,17 @@ export interface UseWoTOptions extends QueryOptions {
  * @example
  * ```tsx
  * function Profile({ pubkey }) {
- *   const { distance, loading } = useWoT(pubkey);
+ *   const { distance, loading, error } = useWoT(pubkey);
  *
  *   if (loading) return <Spinner />;
+ *   if (error) return <span>Trust unavailable</span>;
  *
  *   return (
  *     <div>
  *       {distance !== null ? (
  *         <span>{distance} hops away</span>
  *       ) : (
- *         <span>Not in your network</span>
+ *         <span>No route at this depth</span>
  *       )}
  *     </div>
  *   );
@@ -65,62 +117,12 @@ export interface UseWoTOptions extends QueryOptions {
  * ```
  */
 export function useWoT(pubkey: string, options?: UseWoTOptions): UseWoTResult {
-  const { wot, isReady } = useWoTContext();
-  const [distance, setDistance] = useState<number | null>(null);
-  const [details, setDetails] = useState<DistanceResult | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
-  const fetchIdRef = useRef(0);
-
-  const skip = options?.skip ?? false;
-
-  const fetchData = useCallback(async () => {
-    if (!wot || !pubkey || skip) {
-      setLoading(false);
-      return;
-    }
-
-    const fetchId = ++fetchIdRef.current;
-    setLoading(true);
-    setError(null);
-
-    try {
-      const [distResult, detailsResult] = await Promise.all([
-        wot.getDistance(pubkey, options),
-        wot.getDetails(pubkey, options),
-      ]);
-
-      // Only update if this is still the latest request
-      if (fetchId === fetchIdRef.current) {
-        setDistance(distResult);
-        setDetails(detailsResult);
-        setLoading(false);
-      }
-    } catch (err) {
-      if (fetchId === fetchIdRef.current) {
-        setError(err instanceof Error ? err : new Error('Unknown error'));
-        setLoading(false);
-      }
-    }
-  }, [wot, pubkey, skip, options?.maxHops, options?.timeout]);
-
-  useEffect(() => {
-    if (isReady && !skip) {
-      fetchData();
-    }
-  }, [isReady, fetchData, skip]);
-
-  const refetch = useCallback(() => {
-    fetchData();
-  }, [fetchData]);
-
-  return {
-    distance,
-    loading,
-    error,
-    details,
-    refetch,
-  };
+  const { maxHops, timeout, includeBridges, signal, skip } = options ?? {};
+  const query = useCallback((wot: WoT, signal: AbortSignal) =>
+    wot.lookup(pubkey, { maxHops, timeout, includeBridges, signal }),
+  [pubkey, maxHops, timeout, includeBridges]);
+  const { value, ...status } = useQuery(query, !!skip || !pubkey, signal);
+  return { ...status, distance: value?.distance ?? null, details: value?.details ?? null };
 }
 
 /**
@@ -155,9 +157,9 @@ export interface UseIsInWoTResult {
  * @example
  * ```tsx
  * function TrustBadge({ pubkey }) {
- *   const { inWoT, loading } = useIsInWoT(pubkey, { maxHops: 2 });
+ *   const { inWoT, loading, error } = useIsInWoT(pubkey, { maxHops: 2 });
  *
- *   if (loading) return null;
+ *   if (loading || error) return null;
  *
  *   return inWoT ? <span>Trusted</span> : null;
  * }
@@ -167,55 +169,12 @@ export function useIsInWoT(
   pubkey: string,
   options?: UseWoTOptions
 ): UseIsInWoTResult {
-  const { wot, isReady } = useWoTContext();
-  const [inWoT, setInWoT] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
-  const fetchIdRef = useRef(0);
-
-  const skip = options?.skip ?? false;
-
-  const fetchData = useCallback(async () => {
-    if (!wot || !pubkey || skip) {
-      setLoading(false);
-      return;
-    }
-
-    const fetchId = ++fetchIdRef.current;
-    setLoading(true);
-    setError(null);
-
-    try {
-      const result = await wot.isInMyWoT(pubkey, options);
-
-      if (fetchId === fetchIdRef.current) {
-        setInWoT(result);
-        setLoading(false);
-      }
-    } catch (err) {
-      if (fetchId === fetchIdRef.current) {
-        setError(err instanceof Error ? err : new Error('Unknown error'));
-        setLoading(false);
-      }
-    }
-  }, [wot, pubkey, skip, options?.maxHops, options?.timeout]);
-
-  useEffect(() => {
-    if (isReady && !skip) {
-      fetchData();
-    }
-  }, [isReady, fetchData, skip]);
-
-  const refetch = useCallback(() => {
-    fetchData();
-  }, [fetchData]);
-
-  return {
-    inWoT,
-    loading,
-    error,
-    refetch,
-  };
+  const { maxHops, timeout, signal, skip } = options ?? {};
+  const query = useCallback((wot: WoT, signal: AbortSignal) =>
+    wot.isInMyWoT(pubkey, { maxHops, timeout, signal }),
+  [pubkey, maxHops, timeout]);
+  const { value, ...status } = useQuery(query, !!skip || !pubkey, signal);
+  return { ...status, inWoT: value ?? false };
 }
 
 /**
@@ -256,7 +215,8 @@ export interface UseBatchWoTResult {
  * @example
  * ```tsx
  * function UserList({ pubkeys }) {
- *   const { results, loading } = useBatchWoT(pubkeys);
+ *   const { results, loading, error } = useBatchWoT(pubkeys);
+ *   if (loading || error) return null;
  *
  *   return (
  *     <ul>
@@ -277,66 +237,16 @@ export function useBatchWoT(
   pubkeys: string[],
   options?: UseWoTOptions
 ): UseBatchWoTResult {
-  const { wot, isReady } = useWoTContext();
-  const [results, setResults] = useState<UseBatchWoTResult['results']>(
-    new Map()
-  );
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
-  const fetchIdRef = useRef(0);
-
-  const skip = options?.skip ?? false;
-  const pubkeysKey = pubkeys.join(',');
-
-  const fetchData = useCallback(async () => {
-    if (!wot || pubkeys.length === 0 || skip) {
-      setLoading(false);
-      return;
-    }
-
-    const fetchId = ++fetchIdRef.current;
-    setLoading(true);
-    setError(null);
-
-    try {
-      const batchResults = await wot.batchCheck(pubkeys, options);
-
-      if (fetchId === fetchIdRef.current) {
-        const mapped = new Map<
-          string,
-          { distance: number | null; inWoT: boolean }
-        >();
-        for (const [pk, result] of batchResults) {
-          mapped.set(pk, {
-            distance: result.distance,
-            inWoT: result.inWoT,
-          });
-        }
-        setResults(mapped);
-        setLoading(false);
-      }
-    } catch (err) {
-      if (fetchId === fetchIdRef.current) {
-        setError(err instanceof Error ? err : new Error('Unknown error'));
-        setLoading(false);
-      }
-    }
-  }, [wot, pubkeysKey, skip, options?.maxHops, options?.timeout]);
-
-  useEffect(() => {
-    if (isReady && !skip) {
-      fetchData();
-    }
-  }, [isReady, fetchData, skip]);
-
-  const refetch = useCallback(() => {
-    fetchData();
-  }, [fetchData]);
-
-  return {
-    results,
-    loading,
-    error,
-    refetch,
-  };
+  const { maxHops, timeout, signal, skip } = options ?? {};
+  const keys = JSON.stringify(pubkeys);
+  const query = useCallback((wot: WoT, signal: AbortSignal) =>
+    wot.batchCheck(JSON.parse(keys), { maxHops, timeout, signal }),
+  [keys, maxHops, timeout]);
+  const { value, ...status } = useQuery(query, !!skip || !pubkeys.length, signal);
+  const results = useMemo(() => {
+    const rows: UseBatchWoTResult['results'] = new Map();
+    value?.forEach(({ distance, inWoT }, key) => rows.set(key, { distance, inWoT }));
+    return rows;
+  }, [value]);
+  return { ...status, results };
 }

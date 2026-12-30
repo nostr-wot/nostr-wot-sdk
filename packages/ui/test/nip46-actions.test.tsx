@@ -102,3 +102,10 @@ describe('native NIP-46 connection actions', () => {
     expect(await screen.findByRole('button', { name: 'Could not copy' })).toBeDefined();
   });
 });
+
+it('keeps pairing material out of browser storage by default', async () => {
+  const save = vi.spyOn(Storage.prototype, 'setItem');
+  render(<Signer />);
+  await screen.findByRole('link', { name: 'Open in signer app' });
+  expect(save).not.toHaveBeenCalled();
+});

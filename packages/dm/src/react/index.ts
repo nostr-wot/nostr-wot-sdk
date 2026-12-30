@@ -4,8 +4,9 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import {
   initDMSession,
   subscribeInbox,
-  sendDM,
-  persistDMSession,
+  sendDMWithReceipt,
+  closeDMSession,
+  type DMSendReceipt,
   _sessionState,
   getReadCursors,
   getUnreadCount,
@@ -23,6 +24,7 @@ export interface UseDMSessionArgs {
   /** Override the session signer. If omitted, reads from `<NostrSessionProvider>`. */
   signer?: NostrSigner | null;
   relays: string[];
+  /** The storage adapter is captured when the signer or relay configuration changes. */
   storage?: DMStorage;
   discoverInboxRelays?: boolean;
 }
@@ -36,10 +38,14 @@ export interface UseDMSessionArgs {
 export function useDMSession(args: UseDMSessionArgs): {
   session: DMSession | null;
   sendDM: (partner: string, content: string, opts?: SendDMOptions) => Promise<void>;
+  sendDMWithReceipt: (partner: string, content: string, opts?: SendDMOptions) => Promise<DMSendReceipt>;
 } {
   const ctxSigner = useSessionSigner() as NostrSigner | null;
   const signer = args.signer === undefined ? ctxSigner : args.signer;
-  const [session, setSession] = useState<DMSession | null>(null);
+  const [active, setSession] = useState<DMSession | null>(null);
+  const relayKey = JSON.stringify(args.relays);
+  const session = active?.signer === signer && active?.discoverInboxRelays === args.discoverInboxRelays &&
+    JSON.stringify(active?.relays) === relayKey ? active : null;
   const teardownRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -60,9 +66,16 @@ export function useDMSession(args: UseDMSessionArgs): {
           ? { discoverInboxRelays: args.discoverInboxRelays }
           : {}),
       });
-      if (cancelled) return;
+      if (cancelled) {
+        closeDMSession(built);
+        return;
+      }
       setSession(built);
-      teardownRef.current = subscribeInbox(built);
+      const stop = subscribeInbox(built);
+      teardownRef.current = () => {
+        stop();
+        closeDMSession(built);
+      };
     })();
     return () => {
       cancelled = true;
@@ -70,17 +83,22 @@ export function useDMSession(args: UseDMSessionArgs): {
       teardownRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signer]);
+  }, [signer, relayKey, args.discoverInboxRelays]);
 
-  const send = useMemo(() => {
-    return async (partner: string, content: string, opts?: SendDMOptions) => {
+  const actions = useMemo(() => {
+    const send = async (partner: string, content: string, opts?: SendDMOptions) => {
       if (!session) throw new Error("DM session not yet initialized");
-      await sendDM(session, partner, content, opts);
-      void persistDMSession(session);
+      return sendDMWithReceipt(session, partner, content, opts);
+    };
+    return {
+      sendDMWithReceipt: send,
+      sendDM: async (partner: string, content: string, opts?: SendDMOptions) => {
+        await send(partner, content, opts);
+      },
     };
   }, [session]);
 
-  return { session, sendDM: send };
+  return { session, ...actions };
 }
 
 /**

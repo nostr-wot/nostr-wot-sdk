@@ -11,7 +11,8 @@ export {
   relaysForPartner,
   KIND_NIP17_INBOX_RELAYS,
 } from "./inbox";
-export { sendDM } from "./send";
+export { sendDM, sendDMWithReceipt } from "./send";
+export { DMDeliveryError, type DMRelayReceipt, type DMSendReceipt } from "../delivery";
 export { backfillInbox } from "./backfill";
 export type { BackfillOptions, BackfillResult } from "./backfill";
 export {

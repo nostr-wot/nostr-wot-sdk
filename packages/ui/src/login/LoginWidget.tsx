@@ -164,7 +164,7 @@ export function LoginWidget({
   rollbackOnAuthFailure = false,
   hideAdvanced = false,
   flatLayout = false,
-  showRememberToggle: _showRememberToggle = true,
+  showRememberToggle = true,
   methodIcons,
   noExtensionCta,
   profileSetup = false,
@@ -180,7 +180,7 @@ export function LoginWidget({
   const login = useLogin();
   const logout = useLogout();
   // Reserved for future remember-me UI; currently a no-op flag.
-  void _showRememberToggle;
+
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<
@@ -494,6 +494,7 @@ export function LoginWidget({
       )}
       {view.kind === "generate" && (
         <GenerateMethod
+          showRememberToggle={showRememberToggle}
           onError={onErr}
           onAttached={attachedFor("generate")}
           onBack={() => setView({ kind: "picker" })}
@@ -503,6 +504,7 @@ export function LoginWidget({
       )}
       {view.kind === "import" && (
         <ImportMethod
+          showRememberToggle={showRememberToggle}
           onError={onErr}
           onAttached={attachedFor("import")}
           onBack={() => setView({ kind: "picker" })}

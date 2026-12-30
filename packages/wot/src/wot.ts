@@ -6,6 +6,7 @@ import type {
   DistanceResult,
   DistanceBatchOptions,
   BatchResult,
+  TrustLookup,
 } from './types';
 import {
   NetworkError,
@@ -24,7 +25,6 @@ import {
   isValidPubkey,
   isValidOracleUrl,
   normalizePubkey,
-  fetchWithTimeout,
   chunk,
 } from './utils';
 
@@ -148,44 +148,50 @@ export class WoT {
     }
     const url = target.href;
 
-    let response: Response;
+    // A local source never grants permission to send identities to an Oracle.
+    if (this.source) throw new ValidationError('Oracle disabled for this source', 'source');
+    const { signal } = options;
+    signal?.throwIfAborted();
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal?.addEventListener('abort', cancel, { once: true });
+    const timer = setTimeout(cancel, timeout);
     try {
-      response = await fetchWithTimeout(url, {
-        timeout,
+      const response = await fetch(url, {
+        signal: controller.signal,
         method: body === undefined ? 'GET' : 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
-    } catch (error) {
-      if (error instanceof Error) {
-        if (error.name === 'AbortError') {
-          throw new TimeoutError(timeout);
+      if (!response.ok) {
+        if (response.status === 404) {
+          // nostr-wot-oracle reports an unreached target as `hops: null` on a 200,
+          // never as a 404, so a 404 is a route this server does not serve. It is
+          // raised rather than read as an answer about the graph.
+          throw new NotFoundError(
+            '',
+            `Oracle has no route ${endpoint}: ${url} is not a nostr-wot-oracle endpoint`
+          );
         }
-        throw new NetworkError(error.message, undefined, url);
-      }
-      throw new NetworkError('Unknown network error', undefined, url);
-    }
-
-    if (!response.ok) {
-      if (response.status === 404) {
-        // nostr-wot-oracle reports an unreached target as `hops: null` on a 200,
-        // never as a 404, so a 404 is a route this server does not serve. It is
-        // raised rather than read as an answer about the graph.
-        throw new NotFoundError(
-          '',
-          `Oracle has no route ${endpoint}: ${url} is not a nostr-wot-oracle endpoint`
+        throw new NetworkError(
+          `HTTP ${response.status}: ${response.statusText}`,
+          response.status,
+          url
         );
       }
-      throw new NetworkError(
-        `HTTP ${response.status}: ${response.statusText}`,
-        response.status,
-        url
-      );
-    }
 
-    return (await response.json()) as T;
+      return (await response.json()) as T;
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (controller.signal.aborted) throw new TimeoutError(timeout);
+      if (error instanceof NetworkError || error instanceof NotFoundError) throw error;
+      throw new NetworkError(error instanceof Error ? error.message : 'Unknown network error', undefined, url);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+    }
   }
 
   /**
@@ -215,7 +221,7 @@ export class WoT {
    * Nostr". It stays `null` rather than becoming a distance of zero.
    */
   private readHops(result: OracleDistance): number | null {
-    const hops = result.hops ?? null;
+    const hops = result.hops;
     if (hops === null) {
       return null;
     }
@@ -271,29 +277,41 @@ export class WoT {
     return this.apiRequest<OracleDistance>('distance', params, options);
   }
 
-  /**
-   * Get shortest path length to target pubkey
-   * @param target - Target pubkey (hex)
-   * @param options - Query options
-   * @returns Number of hops, or null when no route was found within `maxHops`
-   * @throws NotFoundError when the configured oracle does not serve `/distance`
-   */
-  async getDistance(
-    target: string,
-    options?: QueryOptions
-  ): Promise<number | null> {
-    const normalizedTarget = this.validatePubkey(target, 'target');
-
-    // Local source short-circuits the Oracle when provided.
-    if (this.source) {
-      return this.source.getDistance(normalizedTarget);
+  private readLookup(row: OracleDistance, from: string, pubkey: string): TrustLookup {
+    if (row?.from !== from || row.to !== pubkey || typeof row.mutual_follow !== 'boolean') {
+      throw new NetworkError('Invalid Oracle distance result', undefined, this.oracle);
     }
+    const distance = this.readHops(row);
+    const paths = this.readPathCount(row.path_count);
+    const details = distance === null ? null : {
+      hops: distance,
+      paths,
+      mutual: row.mutual_follow,
+      ...(row.bridges !== undefined ? { bridges: row.bridges } : {}),
+    };
+    return { pubkey, distance, details };
+  }
 
-    const myPubkey = this.getEffectivePubkey();
+  private localLookup(source: WoTLocalSource, pubkey: string, maxHops: number): TrustLookup {
+    const details = source.getDetails?.(pubkey, maxHops) ?? null;
+    const distance = source.getDetails ? details?.hops ?? null : source.getDistance(pubkey, maxHops);
+    // Older distance-only adapters do not accept a depth argument.
+    if (distance === null || distance > maxHops) return { pubkey, distance: null, details: null };
+    return { pubkey, distance, details };
+  }
 
-    return this.readHops(
-      await this.fetchDistance(myPubkey, normalizedTarget, options)
-    );
+  /** Read distance and available details in one operation, using only the selected source. */
+  async lookup(target: string, options?: QueryOptions): Promise<TrustLookup> {
+    options?.signal?.throwIfAborted();
+    const to = this.validatePubkey(target, 'target');
+    if (this.source) return this.localLookup(this.source, to, options?.maxHops ?? this.maxHops);
+    const from = this.getEffectivePubkey();
+    return this.readLookup(await this.fetchDistance(from, to, options), from, to);
+  }
+
+  /** Return null only for a completed search with no route within its depth. */
+  async getDistance(target: string, options?: QueryOptions): Promise<number | null> {
+    return (await this.lookup(target, options)).distance;
   }
 
   /**
@@ -303,6 +321,7 @@ export class WoT {
    * @returns true if target is within maxHops
    */
   async isInMyWoT(target: string, options?: QueryOptions): Promise<boolean> {
+    options?.signal?.throwIfAborted();
     const normalizedTarget = this.validatePubkey(target, 'target');
     const maxHops = options?.maxHops ?? this.maxHops;
 
@@ -330,21 +349,23 @@ export class WoT {
     const normalizedFrom = this.validatePubkey(from, 'from');
     const normalizedTo = this.validatePubkey(to, 'to');
 
-    return this.readHops(
-      await this.fetchDistance(normalizedFrom, normalizedTo, options)
-    );
+    if (this.source) {
+      const root = this.source.getRoot ? this.source.getRoot() : this.fallbackPubkey;
+      if (root !== normalizedFrom) {
+        throw new ValidationError('Local queries must start at the configured graph root', 'from');
+      }
+      return this.getDistance(normalizedTo, options);
+    }
+    const row = await this.fetchDistance(normalizedFrom, normalizedTo, options);
+    return this.readLookup(row, normalizedFrom, normalizedTo).distance;
   }
 
   /**
-   * Check multiple pubkeys efficiently
-   * @param targets - Array of target pubkeys (hex)
-   * @param options - Query options
-   * @returns Map of pubkey to result
+   * Ordered, JSON-friendly results including duplicate targets. An unavailable
+   * or malformed response rejects the operation instead of scoring a target.
    */
-  async batchCheck(
-    targets: string[],
-    options?: QueryOptions
-  ): Promise<Map<string, BatchResult>> {
+  async lookupBatch(targets: string[], options?: QueryOptions): Promise<TrustLookup[]> {
+    options?.signal?.throwIfAborted();
     if (!Array.isArray(targets) || targets.length === 0) {
       throw new ValidationError('targets must be a non-empty array', 'targets');
     }
@@ -354,126 +375,48 @@ export class WoT {
         'targets'
       );
     }
-
-    const normalizedTargets = targets.map((t, i) =>
-      this.validatePubkey(t, `targets[${i}]`)
-    );
-
+    const normalized = targets.map((target, i) => this.validatePubkey(target, `targets[${i}]`));
     const maxHops = options?.maxHops ?? this.maxHops;
+    const source = this.source;
+    if (source) return normalized.map(key => this.localLookup(source, key, maxHops));
 
-    const myPubkey = this.getEffectivePubkey();
-    const results = new Map<string, BatchResult>();
-
-    // `batch_distance` refuses a request carrying more than ORACLE_MAX_BATCH_TARGETS
-    // targets with code TOO_MANY_TARGETS. The body is a POST, so the old chunk of 50
-    // "to avoid URL length limits" no longer describes the bound that applies.
-    const batches = chunk(normalizedTargets, ORACLE_MAX_BATCH_TARGETS);
-
-    for (const batch of batches) {
-      // Only the request is guarded. Reading the answer is deliberately outside
-      // the catch: a malformed body is not a transient failure, and swallowing
-      // one as "no distance" is the class of silence this client is being fixed
-      // for.
-      let response: OracleBatchDistance;
-      try {
-        // `POST /distance/batch` takes `BatchDistanceRequest` as a JSON body and
-        // answers with `from` plus ordered `results`, duplicates preserved.
-        response = await this.apiRequest<OracleBatchDistance>(
-          'distance/batch',
-          {},
-          options,
-          {
-            from: myPubkey,
-            targets: batch,
-            max_hops: clampMaxHops(maxHops),
-          }
-        );
-      } catch (error) {
-        // If batch fails, fill with null results
-        for (const pubkey of batch) {
-          if (!results.has(pubkey)) {
-            results.set(pubkey, {
-              pubkey,
-              distance: null,
-              inWoT: false,
-            });
-          }
-        }
-
-        // Re-throw if not a transient error
-        if (!(error instanceof NetworkError)) {
-          throw error;
-        }
-        continue;
+    const from = this.getEffectivePubkey();
+    const results: TrustLookup[] = [];
+    for (const batch of chunk(normalized, ORACLE_MAX_BATCH_TARGETS)) {
+      const response = await this.apiRequest<OracleBatchDistance>('distance/batch', {}, options, {
+        from,
+        targets: batch,
+        max_hops: clampMaxHops(maxHops),
+      });
+      if (response?.from !== from || !Array.isArray(response.results) || response.results.length !== batch.length) {
+        throw new NetworkError('Invalid or incomplete Oracle batch response', undefined, this.oracle);
       }
-
-      for (const item of response.results) {
-        // The endpoints are `from` and `to`. `bfs::DistanceResult` has no
-        // `pubkey` member, so keying by one filed every result under
-        // "undefined" and no target was ever found in the map.
-        if (typeof item?.to !== 'string') {
-          throw new NetworkError(
-            'Oracle batch result is missing its target pubkey',
-            undefined,
-            this.oracle
-          );
-        }
-        const distance = this.readHops(item);
-        const inWoT = distance !== null && distance <= maxHops;
-
-        results.set(item.to, {
-          pubkey: item.to,
-          distance,
-          inWoT,
-        });
+      for (const [i, pubkey] of batch.entries()) {
+        results.push(this.readLookup(response.results[i], from, pubkey));
       }
     }
-
     return results;
   }
 
-  /**
-   * Get distance and path count details
-   *
-   * nostr-wot-oracle has no `/details` route: its endpoint list is `/health`,
-   * `/ready`, `/stats`, `/distance`, `/distance/batch`, `/path`, `/follows`,
-   * `/common-follows`, `/mutes` and `/trust`. `GET /distance` already carries the
-   * detail, so this asks that route and renames its fields onto
-   * {@link DistanceResult}: `path_count` to `paths`, `mutual_follow` to `mutual`.
-   *
-   * @param target - Target pubkey (hex)
-   * @param options - Query options; pass `includeBridges` to ask for `bridges`
-   * @returns Details, or null when no route was found within `maxHops`
-   * @throws NotFoundError when the configured oracle does not serve `/distance`
-   */
-  async getDetails(
-    target: string,
-    options?: QueryOptions
-  ): Promise<DistanceResult | null> {
-    const normalizedTarget = this.validatePubkey(target, 'target');
+  /** Keyed view for callers that do not need duplicate targets. */
+  async batchCheck(targets: string[], options?: QueryOptions): Promise<Map<string, BatchResult>> {
+    const maxHops = options?.maxHops ?? this.maxHops;
+    const rows = await this.lookupBatch(targets, options);
+    return new Map(rows.map(({ pubkey, distance }) => [
+      pubkey, { pubkey, distance, inWoT: distance !== null && distance <= maxHops },
+    ]));
+  }
 
-    const myPubkey = this.getEffectivePubkey();
-
-    const response = await this.fetchDistance(
-      myPubkey,
-      normalizedTarget,
-      options
-    );
-
-    const hops = this.readHops(response);
-    if (hops === null) {
-      return null;
+  private requireDetails(row: TrustLookup): DistanceResult | null {
+    if (row.distance !== null && !row.details) {
+      throw new ValidationError('This source does not provide path counts. Use lookup() for distance only.', 'source');
     }
+    return row.details;
+  }
 
-    const result: DistanceResult = {
-      hops,
-      paths: this.readPathCount(response.path_count),
-      mutual: response.mutual_follow,
-    };
-    if (response.bridges !== undefined) {
-      result.bridges = response.bridges;
-    }
-    return result;
+  /** Read details from the same source as getDistance, without remote enrichment. */
+  async getDetails(target: string, options?: QueryOptions): Promise<DistanceResult | null> {
+    return this.requireDetails(await this.lookup(target, options));
   }
 
   /**
@@ -500,6 +443,7 @@ export class WoT {
     pubkeys: string[],
     options?: QueryOptions
   ): Promise<string[]> {
+    options?.signal?.throwIfAborted();
     if (!Array.isArray(pubkeys) || pubkeys.length === 0) {
       return [];
     }
@@ -537,7 +481,7 @@ export class WoT {
   ): Promise<Record<string, number | null>>;
   async getDistanceBatch(
     targets: string[],
-    options: true | { includePaths: true }
+    options: true | (DistanceBatchOptions & { includePaths: true })
   ): Promise<Record<string, { hops: number; paths: number } | null>>;
   async getDistanceBatch(
     targets: string[],
@@ -551,39 +495,17 @@ export class WoT {
       return {};
     }
 
-    const normalizedTargets = targets.map((t, i) =>
-      this.validatePubkey(t, `targets[${i}]`)
-    );
-
-    // Normalize options: boolean `true` means { includePaths: true }
-    const opts: DistanceBatchOptions =
-      typeof options === 'boolean'
-        ? { includePaths: options }
-        : options || {};
-
-    const { includePaths } = opts;
-
-    if (includePaths) {
-      const results: Record<string, { hops: number; paths?: number } | null> = {};
-      await Promise.all(
-        normalizedTargets.map(async (pubkey) => {
-          const details = await this.getDetails(pubkey);
-          if (!details) {
-            results[pubkey] = null;
-            return;
-          }
-          results[pubkey] = { hops: details.hops, paths: details.paths };
-        })
-      );
-      return results;
+    const opts = typeof options === 'boolean' ? { includePaths: options } : options;
+    const rows = await this.lookupBatch(targets, opts);
+    const results: Record<string, number | { hops: number; paths: number } | null> = {};
+    for (const row of rows) {
+      if (opts.includePaths) {
+        const details = this.requireDetails(row);
+        results[row.pubkey] = details && { hops: details.hops, paths: details.paths };
+      } else {
+        results[row.pubkey] = row.distance;
+      }
     }
-
-    const results: Record<string, number | null> = {};
-    await Promise.all(
-      normalizedTargets.map(async (pubkey) => {
-        results[pubkey] = await this.getDistance(pubkey);
-      })
-    );
     return results;
   }
 }

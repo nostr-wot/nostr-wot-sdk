@@ -65,7 +65,7 @@ Signing does not publish the event. Use the relay module when you are ready to p
 
 Use `/react` entry points in React applications and install React separately. Browser extension signing requires `window.nostr`; the local graph requires IndexedDB. Server relay clients need a compatible WebSocket implementation. Portable identity code takes storage and host capabilities through explicit interfaces; React Native hosts must supply secure random values and the documented globals.
 
-Login state is not automatically encrypted: the UI's default signer storage uses plaintext localStorage. Supply a protected `signerStorage` adapter when retaining private keys or pairing credentials. The vault provides encryption and scoped secret access, while your host owns unlock UI, transport identity, WebAuthn assertions and authorization. Review each module's defaults before integrating it.
+The UI keeps login credentials ephemeral by default. Supply a protected `signerStorage` adapter when retaining private keys or pairing credentials. The vault provides encryption and scoped secret access, while your host owns unlock UI, transport identity, WebAuthn assertions and authorization. Review each module's defaults before integrating it.
 
 ## Guides
 
