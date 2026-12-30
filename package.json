@@ -46,7 +46,10 @@
     "release": "node scripts/release-preflight.mjs && changeset publish",
     "test:layout": "node --test tests/package-layout.test.mjs",
     "test:packed": "node scripts/test-packed-packages.mjs && node scripts/test-public-contracts.mjs",
-    "deprecate:compat": "node scripts/deprecate-compat.mjs"
+    "deprecate:compat": "node scripts/deprecate-compat.mjs",
+    "example:build": "node examples/trust-feed/build.mjs",
+    "example:test": "node --experimental-strip-types --test examples/trust-feed/model.test.ts",
+    "example:browser": "node --test examples/trust-feed/browser.test.mjs"
   },
   "devDependencies": {
     "@changesets/changelog-github": "0.6.0",
@@ -55,9 +58,11 @@
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.3.7",
     "@typescript-eslint/parser": "^8.70.1",
+    "esbuild": "^0.28.2",
     "esbuild-plugin-solid": "^0.6.0",
     "eslint": "^9.39.2",
     "nostr-tools": "^2.24.1",
+    "playwright": "^1.66.1",
     "react": "^18.2.0",
     "react-dom": "^18.3.1",
     "semver": "^6.3.1",
