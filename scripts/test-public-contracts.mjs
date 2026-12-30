@@ -14,6 +14,7 @@ const { workspaces } = readJson(join(root, 'package.json'));
 const packages = workspaces
   .map(dir => ({ dir: join(root, dir), manifest: readJson(join(root, dir, 'package.json')) }))
   .filter(({ manifest }) => !manifest.private && !manifest.deprecated);
+const registry = process.argv.includes('--registry');
 const fixture = mkdtempSync(join(tmpdir(), 'nostr-wot-contracts-'));
 
 function pack({ dir, manifest }) {
@@ -42,6 +43,21 @@ function check(dependencies, version) {
   }));
 
   const options = { cwd: consumer, stdio: 'inherit' };
+  if (registry) {
+    // Independent consumer with no workflow credentials or workspace cache.
+    options.env = { PATH: process.env.PATH, HOME: consumer, npm_config_cache: join(consumer,'cache'),
+      npm_config_registry: 'https://registry.npmjs.org/', npm_config_userconfig: join(consumer,'.npmrc') };
+    const bin = join(consumer,'node_modules/.bin/nostr-wot');
+    const npm = args => execFileSync('npm',['install','--ignore-scripts','--no-audit','--no-fund','--strict-peer-deps',...args],options);
+    const project = join(consumer,'package.json');
+    const combined = readJson(project);
+    writeFileSync(project,JSON.stringify({private:true,type:'module'}));
+    npm(['nostr-wot-sdk@latest']);
+    const cli = (...args) => execFileSync(bin,args,{...options,stdio:'pipe',encoding:'utf8'}).trim();
+    assert.equal(cli('--version'),packages.find(p=>p.manifest.name==='nostr-wot-sdk').manifest.version);
+    assert.equal(JSON.parse(cli('demo','--json')).hops,2);
+    writeFileSync(project,JSON.stringify(combined));
+  }
   execFileSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--strict-peer-deps'], options);
   const installed = name => readJson(join(consumer, 'node_modules', name, 'package.json'));
   const resolved = installed('nostr-tools').version;
@@ -82,7 +98,7 @@ function check(dependencies, version) {
     for (const asset of ${JSON.stringify(assets)}) accessSync(new URL(import.meta.resolve(asset)));
   `);
   writeFileSync(join(consumer, 'consumer.mts'), imports);
-  console.log(`Checking ${entries.length} packed ESM imports with nostr-tools@${resolved}`);
+  console.log(`Checking ${entries.length} ${registry ? 'published' : 'packed'} ESM imports with nostr-tools@${resolved}`);
   execFileSync(process.execPath, ['consumer.mjs'], options);
   copyFileSync(join(root, 'tests/packed-dm.mjs'), join(consumer,'packed-dm.mjs'));
   const jsdom = createRequire(join(root, 'packages/sdk/package.json')).resolve('jsdom');
@@ -97,9 +113,14 @@ function check(dependencies, version) {
 }
 
 try {
-  const dependencies = Object.fromEntries(packages.map(pack));
-  check(dependencies, '2.24.1');
-  check(dependencies, 'latest');
+  if (registry) {
+    assert(!process.argv.includes('--update'), 'Public checks cannot rewrite the expected exports');
+    check(Object.fromEntries(packages.map(({manifest}) => [manifest.name,'latest'])), 'latest');
+  } else {
+    const dependencies = Object.fromEntries(packages.map(pack));
+    check(dependencies, '2.24.1');
+    check(dependencies, 'latest');
+  }
 } finally {
   rmSync(fixture, { recursive: true, force: true });
 }
