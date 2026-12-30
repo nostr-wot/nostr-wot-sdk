@@ -38,23 +38,11 @@ it unpacked, so writing it breaks someone's session.
 `grep -rIn '<<<<<<<\|>>>>>>>' packages/` before every commit. A `git add -A` after a
 partial conflict resolution has already committed markers in this workspace once.
 
-## NPM Publishing
+## npm publishing
 
-An `NPM_TOKEN` credential is stored in `.env` (gitignored) and mirrored as the `NPM_TOKEN` GitHub Actions secret on `nostr-wot/nostr-wot-sdk` (used by `.github/workflows/release.yml`). Last rotated **2026-05-10**.
+Use the Release workflow on main. Each public workspace must trust GitHub Actions in `nostr-wot/nostr-wot-sdk`, workflow `release.yml`, with direct publish permission and no environment. Publication uses short-lived credentials. Never place a registry token in the repository or a user's npm configuration.
 
-To publish a package (use the npmrc approach — env var alone does not work):
-
-```bash
-cd /Users/dandelionlabs/development/personal/nostr-wot-sdk
-source .env && npm config set //registry.npmjs.org/:_authToken $NPM_TOKEN
-npm run build -w @nostr-wot/<name>   # required: packages no longer self-build on publish
-npm run check:dist -w @nostr-wot/<name>   # the published bytes are whatever dist/ holds now
-cd packages/<name> && npm publish --access public
-```
-
-No package has a `prepack` or a `prepublishOnly` hook, so nothing rebuilds `dist/` during a
-pack or a publish. That is deliberate: what goes to npm is then the build that was verified,
-not a fresh one made after the gate passed. The cost is that `dist/` has to be there and
-current already, which is what `npm run check:dist` says and what
-`scripts/release-preflight.mjs` enforces for the whole repo before `changeset publish`
-(`npm run release`).
+- For normal releases add a changeset. The workflow versions packages, refreshes recipes and exports, builds, and tests the staged distribution. `scripts/release-preflight.mjs` checks the actual built files before upload. Do not add package lifecycle hooks that rebuild them on publish.
+- Before committing versions or uploading, `scripts/registry-release.mjs preflight` checks each pending package with npm's OIDC exchange. If a publisher is missing or expired, correct that package's connection in npm. Do not remove a valid publisher. Initial package registration needs a separate bootstrap.
+- npm uploads are independent. If an upload fails or metadata is slow, inspect the registry and dispatch Release on current main. Changesets skips existing versions. Do not bump versions to retry an unchanged upload.
+- The verification step waits for the latest tags and runs clean installs with an empty cache. It checks the SDK demo and all public entry points, then pushes missing tags from the registry's recorded source commits. Reproduce read-only checks with `npm ci` and `node scripts/registry-release.mjs verify` on the release commit.

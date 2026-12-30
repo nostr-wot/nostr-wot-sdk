@@ -33,7 +33,7 @@
     "changeset": "changeset",
     "version-packages": "changeset version && npm install --package-lock-only",
     "release": "node scripts/release-preflight.mjs && changeset publish",
-    "test:layout": "node --test tests/package-layout.test.mjs",
+    "test:layout": "node --test tests/package-layout.test.mjs tests/registry-release.test.mjs",
     "test:packed": "node scripts/test-packed-packages.mjs && node scripts/test-public-contracts.mjs && npm run docs:check && npm run example:build && npm run example:test && npm run test:cli",
     "example:build": "node examples/trust-feed/build.mjs",
     "example:test": "node --experimental-strip-types --test examples/trust-feed/model.test.ts",
