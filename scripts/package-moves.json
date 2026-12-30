@@ -1,57 +1,46 @@
 {
   "relay": {
     "package": "nostr-wot-sdk",
-    "subpath": "relay",
-    "replacementVersion": "3.0.0"
+    "subpath": "relay"
   },
   "data": {
     "package": "nostr-wot-sdk",
-    "subpath": "data",
-    "replacementVersion": "3.0.0"
+    "subpath": "data"
   },
   "signers": {
     "package": "nostr-wot-sdk",
-    "subpath": "signers",
-    "replacementVersion": "3.0.0"
+    "subpath": "signers"
   },
   "blossom": {
     "package": "nostr-wot-sdk",
-    "subpath": "blossom",
-    "replacementVersion": "3.0.0"
+    "subpath": "blossom"
   },
   "storage": {
     "package": "nostr-wot-sdk",
-    "subpath": "storage",
-    "replacementVersion": "3.0.0"
+    "subpath": "storage"
   },
   "accounts": {
     "package": "@nostr-wot/identity",
-    "subpath": "accounts",
-    "replacementVersion": "1.0.0"
+    "subpath": "accounts"
   },
   "vault": {
     "package": "@nostr-wot/identity",
-    "subpath": "vault",
-    "replacementVersion": "1.0.0"
+    "subpath": "vault"
   },
   "permissions": {
     "package": "@nostr-wot/identity",
-    "subpath": "permissions",
-    "replacementVersion": "1.0.0"
+    "subpath": "permissions"
   },
   "signer-core": {
     "package": "@nostr-wot/identity",
-    "subpath": "signing",
-    "replacementVersion": "1.0.0"
+    "subpath": "signing"
   },
   "bunker": {
     "package": "@nostr-wot/identity",
-    "subpath": "bunker",
-    "replacementVersion": "1.0.0"
+    "subpath": "bunker"
   },
   "graph": {
     "package": "@nostr-wot/wot",
-    "subpath": "graph",
-    "replacementVersion": "3.0.0"
+    "subpath": "graph"
   }
 }

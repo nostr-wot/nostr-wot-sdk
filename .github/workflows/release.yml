@@ -82,7 +82,7 @@ jobs:
       - name: Verify release
         run: npm run typecheck && npm run test:run
 
-      - name: Verify package layout and installed compatibility
+      - name: Verify imports, examples and command-line tools
         run: npm run test:layout && npm run test:packed
 
       - name: Every packed tarball carries the dist that was just verified
@@ -116,11 +116,3 @@ jobs:
         env:
           # npm exchanges the GitHub Actions OIDC identity for publish access.
           NPM_CONFIG_PROVENANCE: "true"
-
-      - name: Apply compatibility-package migration notices
-        # Prereleases must not rewrite stable-package migration notices.
-        if: hashFiles('.changeset/pre.json') == ''
-        run: npm run deprecate:compat -- --apply
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

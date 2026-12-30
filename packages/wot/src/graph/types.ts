@@ -106,15 +106,4 @@ export interface FilterByWoTOptions {
  */
 export type WebSocketLike = typeof WebSocket;
 
-/**
- * Local query source consumed by `@nostr-wot/wot`'s `WoT` class.
- * Structurally shared: `@nostr-wot/wot` declares an identical interface.
- */
-export interface WoTLocalSource {
-  /** Distance in hops from the root, or `null` if unreached/unknown. */
-  getDistance(target: string): number | null;
-  /** Whether `target` is within `maxHops` of the root. */
-  isInMyWoT(target: string, maxHops?: number): boolean;
-  /** Trusted subset of `pubkeys`, sorted by score descending. */
-  filterByWoT(pubkeys: string[], opts?: FilterByWoTOptions): string[];
-}
+export type { WoTLocalSource } from '../types';

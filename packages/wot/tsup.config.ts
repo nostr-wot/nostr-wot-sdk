@@ -20,7 +20,6 @@ export default defineConfig({
   "treeshake": true,
   "splitting": true,
   "external": [
-    "nostr-wot-sdk",
     "nostr-tools",
     "react-dom",
     "react"

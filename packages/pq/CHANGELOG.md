@@ -1,5 +1,9 @@
 # @nostr-wot/pq
 
+## 1.0.1
+
+Update package discovery links and document the boundary between message envelopes and inbox delivery.
+
 ## 1.0.0
 
 ### Major Changes

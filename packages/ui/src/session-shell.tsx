@@ -7,9 +7,9 @@ import {
   useSession,
   type NostrSessionProviderProps as BaseProviderProps,
   type SessionSigner,
-} from "nostr-wot-sdk/data/react";
+} from "nostr-wot-sdk/react";
 import {
-  localStorageSignerStorage,
+  noSignerStorage,
   type SignerStorage,
 } from "./signer-storage";
 import {
@@ -35,7 +35,7 @@ export interface NostrSessionProviderProps extends BaseProviderProps {
   autoRestore?: boolean;
   /**
    * Pluggable storage for persisted login state (NIP-46 pairing, remembered
-   * nsec). Default: plaintext localStorage. Apps that need encrypted-at-rest
+   * nsec). No persistence by default. Apps that need encrypted-at-rest
    * (WebAuthn-pinned KEK, IndexedDB AES-GCM, …) implement `SignerStorage`
    * and pass it here. The same instance is consumed by `tryRestoreNip46`,
    * `tryRestoreGeneratedOrImported`, and the login methods.
@@ -45,7 +45,7 @@ export interface NostrSessionProviderProps extends BaseProviderProps {
 
 /**
  * `<NostrSessionProvider>` from `@nostr-wot/ui` is a small shell on top
- * of the `@nostr-wot/data/react` session provider:
+ * of the `nostr-wot-sdk/react` session provider:
  *
  *   - Sets `data-nui-root` (and `data-nui-theme` when forced) on the
  *     wrapper so the default stylesheet can scope its CSS variables.
@@ -59,7 +59,7 @@ export interface NostrSessionProviderProps extends BaseProviderProps {
 export function NostrSessionProvider({
   theme = "system",
   autoRestore = true,
-  signerStorage = localStorageSignerStorage,
+  signerStorage = noSignerStorage,
   children,
   ...rest
 }: NostrSessionProviderProps) {

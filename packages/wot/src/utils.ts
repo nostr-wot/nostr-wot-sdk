@@ -89,28 +89,6 @@ export function normalizePubkey(pubkey: string): string {
 }
 
 /**
- * Creates a fetch request with timeout
- */
-export async function fetchWithTimeout(
-  url: string,
-  options: RequestInit & { timeout?: number } = {}
-): Promise<Response> {
-  const { timeout = DEFAULT_TIMEOUT, ...fetchOptions } = options;
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeout);
-
-  try {
-    return await fetch(url, {
-      ...fetchOptions,
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timeoutId);
-  }
-}
-
-/**
  * Chunks an array into smaller arrays
  */
 export function chunk<T>(array: T[], size: number): T[][] {

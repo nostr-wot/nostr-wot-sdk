@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   initDMSession,
   subscribeInbox,
-  sendDM,
-  persistDMSession,
+  sendDMWithReceipt,
+  type DMSendReceipt,
+  type DMTransport,
   _sessionState,
-  getReadCursors,
   getUnreadCount,
   getUnreadCounts,
   subscribeReadCursors,
@@ -16,13 +16,22 @@ import {
   type DMSession,
 } from "../cache";
 import type { NostrSigner } from "nostr-wot-sdk/signers";
-import { useSigner as useSessionSigner } from "nostr-wot-sdk/data/react";
+import { useSigner as useSessionSigner } from "nostr-wot-sdk/react";
 import type { DMStorage, SendDMOptions } from "../cache/types";
 
+import { readCursorSnapshot } from "../cache/read-cursors";
+
+const emptyMessages: DMMessage[] = [];
+const emptyConversations: DMConversation[] = [];
+const emptyCounts: Record<string, number> = {};
+
 export interface UseDMSessionArgs {
-  /** Override the session signer. If omitted, reads from `<NostrSessionProvider>`. */
+  /** Override the session signer. If omitted, reads from `<NostrProvider>`. */
   signer?: NostrSigner | null;
   relays: string[];
+  /** A stable, caller-owned relay transport. */
+  transport?: DMTransport;
+  /** The storage adapter is captured when the signer or relay configuration changes. */
   storage?: DMStorage;
   discoverInboxRelays?: boolean;
 }
@@ -35,52 +44,60 @@ export interface UseDMSessionArgs {
  */
 export function useDMSession(args: UseDMSessionArgs): {
   session: DMSession | null;
+  error: Error | null;
   sendDM: (partner: string, content: string, opts?: SendDMOptions) => Promise<void>;
+  sendDMWithReceipt: (partner: string, content: string, opts?: SendDMOptions) => Promise<DMSendReceipt>;
 } {
   const ctxSigner = useSessionSigner() as NostrSigner | null;
   const signer = args.signer === undefined ? ctxSigner : args.signer;
-  const [session, setSession] = useState<DMSession | null>(null);
-  const teardownRef = useRef<(() => void) | null>(null);
+  const [active, setSession] = useState<DMSession | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const relayKey = JSON.stringify(args.relays);
+  const session = active && !active.signal.aborted && active.signer === signer &&
+    active.discoverInboxRelays === args.discoverInboxRelays &&
+    (!args.transport || args.transport === active.transport) &&
+    JSON.stringify(active.relays) === relayKey ? active : null;
 
   useEffect(() => {
-    let cancelled = false;
-    if (!signer) {
-      setSession(null);
-      return;
-    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    setSession(null);
+    setError(null);
+    if (!signer) return;
     void (async () => {
-      const myPubkey = await signer.getPublicKey();
-      if (cancelled) return;
-      const built = await initDMSession({
-        myPubkey,
-        signer,
-        relays: args.relays,
-        ...(args.storage ? { storage: args.storage } : {}),
-        ...(args.discoverInboxRelays !== undefined
-          ? { discoverInboxRelays: args.discoverInboxRelays }
-          : {}),
-      });
-      if (cancelled) return;
-      setSession(built);
-      teardownRef.current = subscribeInbox(built);
+      try {
+        const myPubkey = await signer.getPublicKey();
+        const built = await initDMSession({
+          myPubkey, signer, relays: args.relays, transport: args.transport,
+          storage: args.storage, discoverInboxRelays: args.discoverInboxRelays, signal,
+        });
+        signal.throwIfAborted();
+        subscribeInbox(built);
+        setSession(built);
+      } catch (cause) {
+        if (signal.aborted) return;
+        controller.abort();
+        setError(cause instanceof Error ? cause : new Error(String(cause)));
+      }
     })();
-    return () => {
-      cancelled = true;
-      teardownRef.current?.();
-      teardownRef.current = null;
-    };
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signer]);
+  }, [signer, relayKey, args.transport, args.discoverInboxRelays]);
 
-  const send = useMemo(() => {
-    return async (partner: string, content: string, opts?: SendDMOptions) => {
+  const actions = useMemo(() => {
+    const send = async (partner: string, content: string, opts?: SendDMOptions) => {
       if (!session) throw new Error("DM session not yet initialized");
-      await sendDM(session, partner, content, opts);
-      void persistDMSession(session);
+      return sendDMWithReceipt(session, partner, content, opts);
+    };
+    return {
+      sendDMWithReceipt: send,
+      sendDM: async (partner: string, content: string, opts?: SendDMOptions) => {
+        await send(partner, content, opts);
+      },
     };
   }, [session]);
 
-  return { session, sendDM: send };
+  return { session, error, ...actions };
 }
 
 /**
@@ -95,10 +112,10 @@ export function useThread(myPubkey: string | null, partnerPubkey: string | null)
       return state.messages.subscribe(partnerPubkey, () => cb());
     },
     () => {
-      if (!state || !partnerPubkey) return [];
-      return state.messages.get(partnerPubkey).value ?? [];
+      if (!state || !partnerPubkey) return emptyMessages;
+      return state.messages.get(partnerPubkey).value ?? emptyMessages;
     },
-    () => [],
+    () => emptyMessages,
   );
 }
 
@@ -114,10 +131,10 @@ export function useConversations(myPubkey: string | null): DMConversation[] {
       return state.conversations.subscribe(state.myPubkey, () => cb());
     },
     () => {
-      if (!state) return [];
-      return state.conversations.get(state.myPubkey).value ?? [];
+      if (!state) return emptyConversations;
+      return state.conversations.get(state.myPubkey).value ?? emptyConversations;
     },
-    () => [],
+    () => emptyConversations,
   );
 }
 
@@ -154,20 +171,9 @@ export function useUnreadCount(
 export function useUnreadCounts(
   myPubkey: string | null,
 ): Record<string, number> {
-  const state = myPubkey ? _sessionState(myPubkey) : null;
-  return useSyncExternalStore(
-    (cb) => {
-      if (!myPubkey || !state) return () => {};
-      const offCursors = subscribeReadCursors(myPubkey, cb);
-      const offConv = state.conversations.subscribe(state.myPubkey, () => cb());
-      return () => {
-        offCursors();
-        offConv();
-      };
-    },
-    () => (myPubkey ? getUnreadCounts(myPubkey) : {}),
-    () => ({}),
-  );
+  const conversations = useConversations(myPubkey);
+  const cursors = useReadCursors(myPubkey);
+  return useMemo(() => myPubkey ? getUnreadCounts(myPubkey) : emptyCounts, [myPubkey, conversations, cursors]);
 }
 
 /**
@@ -182,7 +188,7 @@ export function useReadCursors(
       if (!myPubkey) return () => {};
       return subscribeReadCursors(myPubkey, cb);
     },
-    () => (myPubkey ? getReadCursors(myPubkey) : {}),
-    () => ({}),
+    () => (myPubkey ? readCursorSnapshot(myPubkey) : emptyCounts),
+    () => emptyCounts,
   );
 }

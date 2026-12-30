@@ -20,7 +20,6 @@ import { randomBytes } from '@noble/hashes/utils.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import type { Account } from '../../src/accounts';
 import { deriveFromMnemonic, mnemonicToSeed } from '../../src/accounts';
-import { PrivateKeySigner } from 'nostr-wot-sdk/signers';
 import {
   ALG_DSA,
   ALG_KEM,
@@ -35,6 +34,7 @@ import {
   type PqKeys,
 } from '@nostr-wot/pq';
 import {
+  PrivateKeySigner,
   SignerError,
   PQC_KIND,
   PQ_SEED_WORD_COUNT,

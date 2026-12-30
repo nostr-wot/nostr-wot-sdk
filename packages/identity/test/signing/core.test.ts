@@ -13,8 +13,8 @@ import { toSafeAccount } from '../../src/accounts';
 import { MemoryStore } from 'nostr-wot-sdk/storage';
 import { Vault, noblePbkdf2, type Pbkdf2Port } from '../../src/vault';
 import { Permissions } from '../../src/permissions';
-import { PrivateKeySigner } from 'nostr-wot-sdk/signers';
 import {
+  PrivateKeySigner,
   SignerCore,
   SignerError,
   MAX_PENDING_PER_ORIGIN,

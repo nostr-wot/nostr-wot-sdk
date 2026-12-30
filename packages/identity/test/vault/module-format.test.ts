@@ -4,8 +4,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..', '..');
-const ESM = ['identity', 'storage', 'permissions', 'accounts', 'vault', 'signer-core', 'bunker'];
-const DUAL = ['pq', 'signers', 'sdk'];
+const ESM = ['identity'];
+const DUAL = ['pq', 'sdk'];
 const manifestOf = (name: string) => JSON.parse(readFileSync(join(ROOT, 'packages', name, 'package.json'), 'utf8'));
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? files(join(dir, entry.name)) : [entry.name]);

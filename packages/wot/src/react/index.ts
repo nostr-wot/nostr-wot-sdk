@@ -22,6 +22,7 @@ export type {
   WoTOptions,
   QueryOptions,
   DistanceResult,
+  TrustLookup,
   DistanceBatchOptions,
 } from '../types';
 

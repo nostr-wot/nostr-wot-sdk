@@ -1,13 +1,15 @@
 import { defineConfig } from 'tsup';
+
+const modules = {
+  "accounts/index": "src/accounts/index.ts",
+  "vault/index": "src/vault/index.ts",
+  "permissions/index": "src/permissions/index.ts",
+  "signing/index": "src/signing/index.ts",
+  "bunker/index": "src/bunker/index.ts",
+};
+
 export default defineConfig({
-  "entry": {
-    "accounts/index": "src/accounts/index.ts",
-    "vault/index": "src/vault/index.ts",
-    "permissions/index": "src/permissions/index.ts",
-    "signing/index": "src/signing/index.ts",
-    "bunker/index": "src/bunker/index.ts",
-    "index": "src/index.ts"
-  },
+  "entry": { ...modules, index: "src/index.ts" },
   "format": [
     "esm"
   ],
@@ -20,6 +22,9 @@ export default defineConfig({
   "treeshake": true,
   "splitting": true,
   "external": [
+    // Keep namespace re-exports pointed at their public entrypoints. Inlining them
+    // in declarations can give type-only names nonexistent runtime values.
+    ...Object.keys(modules).map(name => `./${name}.js`),
     "@scure/bip32",
     "@scure/base",
     "@noble/ciphers",

@@ -66,8 +66,9 @@ export function setReadCursor(
 ): void {
   const cursors = load(myPubkey);
   if ((cursors[partnerPubkey] ?? 0) >= tsMs) return;
-  cursors[partnerPubkey] = tsMs;
-  persist(myPubkey, cursors);
+  const next = { ...cursors, [partnerPubkey]: tsMs };
+  ramCursors.set(myPubkey, next);
+  persist(myPubkey, next);
   notify(myPubkey);
 }
 
@@ -82,6 +83,11 @@ export function getReadCursor(
   partnerPubkey: string,
 ): number {
   return load(myPubkey)[partnerPubkey] ?? 0;
+}
+
+/** Stable until the next write, as required by useSyncExternalStore. */
+export function readCursorSnapshot(myPubkey: string): Readonly<Record<string, number>> {
+  return load(myPubkey);
 }
 
 /** All cursors for `myPubkey`. */

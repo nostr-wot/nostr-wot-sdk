@@ -9,7 +9,7 @@ import {
 import { generateSecretKey, nip19 } from "nostr-tools";
 import QRCode from "qrcode";
 import {
-  localStorageSignerStorage,
+  noSignerStorage,
   SIGNER_STORAGE_KEY_NIP46,
   type SignerStorage,
 } from "../../signer-storage";
@@ -51,9 +51,9 @@ async function writePersistedTo(
   }
 }
 
-/** Public read helper. Defaults to plaintext localStorage. */
+/** Public read helper. Defaults to no persistence. */
 export async function readPersistedNip46(
-  storage: SignerStorage = localStorageSignerStorage,
+  storage: SignerStorage = noSignerStorage,
 ): Promise<{
   uri?: string;
   bunkerPubkey?: string;
@@ -65,7 +65,7 @@ export async function readPersistedNip46(
 
 /** Wipe the persisted NIP-46 record. */
 export async function clearPersistedNip46(
-  storage: SignerStorage = localStorageSignerStorage,
+  storage: SignerStorage = noSignerStorage,
 ): Promise<void> {
   await storage.removeItem(SIGNER_STORAGE_KEY_NIP46);
 }
@@ -423,7 +423,7 @@ export function Nip46Method({
 
 /** Helper for app-level silent-restore on mount. */
 export async function tryRestoreNip46(
-  storage: SignerStorage = localStorageSignerStorage,
+  storage: SignerStorage = noSignerStorage,
 ): Promise<Nip46Signer | null> {
   const persisted = await readPersistedFrom(storage);
   if (!persisted) return null;

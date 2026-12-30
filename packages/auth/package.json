@@ -1,6 +1,6 @@
 {
   "name": "@nostr-wot/auth",
-  "version": "5.0.1",
+  "version": "6.0.0",
   "description": "Nostr authentication for HTTP servers — challenge / signed-event verify (NIP-98) / JWT. Framework-agnostic Web-standard handlers + Next.js App Router shim + client helper.",
   "author": "Leon Acosta <leon@nostr-wot.com>",
   "license": "GPL-3.0-only",
@@ -19,7 +19,7 @@
     "url": "git+https://github.com/nostr-wot/nostr-wot-sdk.git",
     "directory": "packages/auth"
   },
-  "homepage": "https://github.com/nostr-wot/nostr-wot-sdk/tree/main/packages/auth",
+  "homepage": "https://nostrwot.com/docs/sdk/auth",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
@@ -70,19 +70,18 @@
     "build": "tsup && node ../../scripts/dist-stamp.mjs stamp",
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
-    "check:dist": "node ../../scripts/dist-stamp.mjs check"
+    "check:dist": "node ../../scripts/dist-stamp.mjs check",
+    "test:run": "vitest run",
+    "test": "vitest run"
   },
   "dependencies": {
     "jose": "^5.9.6"
   },
   "peerDependencies": {
-    "nostr-tools": ">=2.0.0",
-    "nostr-wot-sdk": "^3.0.1-next.0"
+    "nostr-tools": "^2.24.1"
   },
-  "peerDependenciesMeta": {
-    "nostr-wot-sdk": {
-      "optional": true
-    }
-  },
-  "sideEffects": false
+  "sideEffects": false,
+  "devDependencies": {
+    "vitest": "^4.0.18"
+  }
 }

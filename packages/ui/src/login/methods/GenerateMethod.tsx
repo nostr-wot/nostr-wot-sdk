@@ -7,10 +7,10 @@ import {
   getPublicKey,
   nip19,
 } from "nostr-tools";
-import { PrivateKeySigner, type NostrSigner } from "nostr-wot-sdk/signers";
+import type { NostrSigner } from "nostr-wot-sdk/signers";
 import { getPool } from "nostr-wot-sdk/data";
 import {
-  localStorageSignerStorage,
+  noSignerStorage,
   SIGNER_STORAGE_KEY_NSEC,
   type SignerStorage,
 } from "../../signer-storage";
@@ -22,6 +22,7 @@ export interface GenerateMethodExtras {
 }
 
 export interface GenerateMethodProps {
+  showRememberToggle?: boolean;
   onError: (msg: string) => void;
   onAttached: (
     signer: NostrSigner,
@@ -43,6 +44,7 @@ const DEFAULT_PROFILE_RELAYS = [
 ];
 
 export function GenerateMethod({
+  showRememberToggle = true,
   onError,
   onAttached,
   onBack,
@@ -51,6 +53,7 @@ export function GenerateMethod({
 }: GenerateMethodProps) {
   const storage = useSignerStorage();
   const [acknowledged, setAcknowledged] = useState(false);
+  const canRemember = showRememberToggle && storage !== noSignerStorage;
   const [remember, setRemember] = useState(false);
   const [step, setStep] = useState<"backup" | "profile">("backup");
   const [publishing, setPublishing] = useState(false);
@@ -87,7 +90,8 @@ export function GenerateMethod({
   };
 
   const attach = async () => {
-    if (remember) {
+    const { PrivateKeySigner } = await import("@nostr-wot/identity/signing");
+    if (canRemember && remember) {
       try {
         await storage.setItem(SIGNER_STORAGE_KEY_NSEC, generated.nsec);
       } catch {
@@ -271,7 +275,7 @@ export function GenerateMethod({
         </span>
       </label>
 
-      <label
+      {canRemember && <label
         style={{
           display: "flex",
           gap: 8,
@@ -286,7 +290,7 @@ export function GenerateMethod({
           onChange={(e) => setRemember(e.target.checked)}
         />
         Remember on this device
-      </label>
+      </label>}
 
       <button
         type="button"
@@ -303,13 +307,14 @@ export function GenerateMethod({
 
 /** Read a remembered nsec from storage; returns a signer or null. */
 export async function tryRestoreGeneratedOrImported(
-  storage: SignerStorage = localStorageSignerStorage,
-): Promise<PrivateKeySigner | null> {
+  storage: SignerStorage = noSignerStorage,
+): Promise<NostrSigner | null> {
   try {
     const nsec = await storage.getItem(SIGNER_STORAGE_KEY_NSEC);
     if (!nsec) return null;
     const decoded = nip19.decode(nsec);
     if (decoded.type !== "nsec") return null;
+    const { PrivateKeySigner } = await import("@nostr-wot/identity/signing");
     return new PrivateKeySigner(decoded.data);
   } catch {
     return null;
@@ -317,7 +322,7 @@ export async function tryRestoreGeneratedOrImported(
 }
 
 export async function clearPersistedNsec(
-  storage: SignerStorage = localStorageSignerStorage,
+  storage: SignerStorage = noSignerStorage,
 ): Promise<void> {
   await storage.removeItem(SIGNER_STORAGE_KEY_NSEC);
 }

@@ -1,8 +1,8 @@
 # @nostr-wot/identity
 
-Build the account and approval boundary of a Nostr signer. This package owns seed derivation, portable encrypted vaults, permission records, the signing pipeline and the NIP-46 responder. Use it in an extension, mobile signer or server that controls accounts. Applications that only request signatures should use `nostr-wot-sdk/signers`.
+[Online documentation](https://nostrwot.com/docs/sdk/identity) · [Package guide](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/package-guide.md) · [Migrate to v4](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/package-migration.md)
 
-> Identity package: these entry points replace accounts, vault, permissions, signer-core and bunker packages in the consolidation release. Publish this replacement before deprecating the old npm names. See the [migration guide](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/package-migration.md).
+Build the account and approval boundary of a Nostr signer. This package owns seed derivation, portable encrypted vaults, permission records, the signing pipeline and the NIP-46 responder. Use it in an extension, mobile signer or server that controls accounts. Applications that only request signatures should use `nostr-wot-sdk/signers`.
 
 ## Install
 
@@ -10,17 +10,17 @@ Build the account and approval boundary of a Nostr signer. This package owns see
 npm install @nostr-wot/identity nostr-wot-sdk nostr-tools
 ```
 
-Use ESM imports. Import explicit subpaths to identify the boundary you are using; `@nostr-wot/identity/vault` is an import path, not a separate package to install.
+Use ESM imports. Subpaths such as `@nostr-wot/identity/vault` are included in the identity package. The SDK supplies storage adapters and `nostr-tools` supplies Nostr event types and utilities.
 
 ## Entry points
 
 | Import | Use case and detailed guide |
 | --- | --- |
-| `@nostr-wot/identity/accounts` | [Generate/import accounts, derive NIP-06 keys, classify imported material, and encrypt/decrypt NIP-49 keys](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/packages/accounts/README.md). |
-| `@nostr-wot/identity/vault` | [Password vault lifecycle, scoped secret access, passkey records and recovery](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/packages/vault/README.md). |
-| `@nostr-wot/identity/permissions` | [Caller and method rules, site scopes and destination-specific authentication grants](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/packages/permissions/README.md). |
-| `@nostr-wot/identity/signing` | [Authorize requests, request approval/unlock, sign locally or delegate to a remote signer, and report typed errors](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/packages/signer-core/README.md). |
-| `@nostr-wot/identity/bunker` | [Serve NIP-46 clients over NIP-44 encrypted relay transport](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/packages/bunker/README.md). |
+| `@nostr-wot/identity/accounts` | [Generate/import accounts, derive NIP-06 keys, classify imported material, and encrypt/decrypt NIP-49 keys](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/modules/accounts.md). |
+| `@nostr-wot/identity/vault` | [Password vault lifecycle, scoped secret access, passkey records and recovery](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/modules/vault.md). |
+| `@nostr-wot/identity/permissions` | [Caller and method rules, site scopes and destination-specific authentication grants](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/modules/permissions.md). |
+| `@nostr-wot/identity/signing` | [Authorize requests, request approval/unlock, sign locally or delegate to a remote signer, and report typed errors](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/modules/signer-core.md). |
+| `@nostr-wot/identity/bunker` | [Serve NIP-46 clients over NIP-44 encrypted relay transport](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/modules/bunker.md). |
 
 ## Recognize imported account material
 
@@ -33,6 +33,10 @@ const kind = detectImportKind(mnemonic);
 ```
 
 Generating or parsing an account does not persist it, authorize requests or display a backup flow. The host supplies those decisions. Never log a mnemonic or private key. The account guide documents accepted input, derivation paths and import errors.
+
+## Choose who handles a private key
+
+Applications can request a browser or remote signature through [`nostr-wot-sdk/signers`](https://nostrwot.com/docs/sdk/core/signers). A trusted process that signs its own events can import `PrivateKeySigner` and `PrivateKeySignerOptions` from `@nostr-wot/identity/signing`. Direct signing bypasses the host permission pipeline. Handle other callers’ requests with `SignerCore` and a verified origin.
 
 ## Compose a signer host
 

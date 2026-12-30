@@ -52,7 +52,7 @@ export function declaredEntryPoints(manifest) {
     ...(typeof manifest.bin === 'string' ? [manifest.bin] : Object.values(manifest.bin ?? {})),
     ...exportTargets(manifest.exports),
   ];
-  return [...new Set(targets.filter((target) => typeof target === 'string' && target.startsWith('.') && !target.includes('*')))];
+  return [...new Set(targets.filter((target) => typeof target === 'string' && (target.startsWith('.') || target.startsWith('dist/')) && !target.includes('*')))];
 }
 
 /** Every workspace `changeset publish` could publish: a workspace that is not private. */

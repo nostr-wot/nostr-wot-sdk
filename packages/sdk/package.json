@@ -1,7 +1,7 @@
 {
   "name": "nostr-wot-sdk",
-  "version": "3.0.2",
-  "description": "Nostr application tools: relays, profiles, notes, signer clients, file uploads and storage, with explicit subpath imports.",
+  "version": "4.0.0",
+  "description": "TypeScript client for Nostr profiles, feeds, relays and Web of Trust, with React hooks, a CLI and a read-only MCP server.",
   "author": "Leon Acosta <leon@nostr-wot.com>",
   "license": "GPL-3.0-only",
   "keywords": [
@@ -15,14 +15,19 @@
     "decentralized",
     "data",
     "outbox",
-    "nip-65"
+    "nip-65",
+    "typescript",
+    "nostr-client",
+    "mcp",
+    "cli",
+    "react"
   ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nostr-wot/nostr-wot-sdk.git",
     "directory": "packages/sdk"
   },
-  "homepage": "https://github.com/nostr-wot/nostr-wot-sdk#readme",
+  "homepage": "https://nostrwot.com/docs/sdk/core",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
@@ -62,16 +67,6 @@
         "default": "./dist/relay/index.cjs"
       }
     },
-    "./relay/react": {
-      "import": {
-        "types": "./dist/relay/react/index.d.ts",
-        "default": "./dist/relay/react/index.js"
-      },
-      "require": {
-        "types": "./dist/relay/react/index.d.cts",
-        "default": "./dist/relay/react/index.cjs"
-      }
-    },
     "./data": {
       "import": {
         "types": "./dist/data/index.d.ts",
@@ -102,66 +97,6 @@
         "default": "./dist/signers/index.cjs"
       }
     },
-    "./ui": {
-      "import": {
-        "types": "./dist/ui/index.d.ts",
-        "default": "./dist/ui/index.js"
-      },
-      "require": {
-        "types": "./dist/ui/index.d.cts",
-        "default": "./dist/ui/index.cjs"
-      }
-    },
-    "./dm": {
-      "import": {
-        "types": "./dist/dm/index.d.ts",
-        "default": "./dist/dm/index.js"
-      },
-      "require": {
-        "types": "./dist/dm/index.d.cts",
-        "default": "./dist/dm/index.cjs"
-      }
-    },
-    "./dm/react": {
-      "import": {
-        "types": "./dist/dm/react/index.d.ts",
-        "default": "./dist/dm/react/index.js"
-      },
-      "require": {
-        "types": "./dist/dm/react/index.d.cts",
-        "default": "./dist/dm/react/index.cjs"
-      }
-    },
-    "./wallet": {
-      "import": {
-        "types": "./dist/wallet/index.d.ts",
-        "default": "./dist/wallet/index.js"
-      },
-      "require": {
-        "types": "./dist/wallet/index.d.cts",
-        "default": "./dist/wallet/index.cjs"
-      }
-    },
-    "./wallet/react": {
-      "import": {
-        "types": "./dist/wallet/react/index.d.ts",
-        "default": "./dist/wallet/react/index.js"
-      },
-      "require": {
-        "types": "./dist/wallet/react/index.d.cts",
-        "default": "./dist/wallet/react/index.cjs"
-      }
-    },
-    "./auth": {
-      "import": {
-        "types": "./dist/auth/index.d.ts",
-        "default": "./dist/auth/index.js"
-      },
-      "require": {
-        "types": "./dist/auth/index.d.cts",
-        "default": "./dist/auth/index.cjs"
-      }
-    },
     "./blossom": {
       "import": {
         "types": "./dist/blossom/index.d.ts",
@@ -170,26 +105,6 @@
       "require": {
         "types": "./dist/blossom/index.d.cts",
         "default": "./dist/blossom/index.cjs"
-      }
-    },
-    "./graph": {
-      "import": {
-        "types": "./dist/graph/index.d.ts",
-        "default": "./dist/graph/index.js"
-      },
-      "require": {
-        "types": "./dist/graph/index.d.cts",
-        "default": "./dist/graph/index.cjs"
-      }
-    },
-    "./graph/react": {
-      "import": {
-        "types": "./dist/graph/react/index.d.ts",
-        "default": "./dist/graph/react/index.js"
-      },
-      "require": {
-        "types": "./dist/graph/react/index.d.cts",
-        "default": "./dist/graph/react/index.cjs"
       }
     },
     "./relay/hub": {
@@ -202,20 +117,20 @@
         "default": "./dist/relay/hub/index.cjs"
       }
     },
-    "./data/react": {
-      "import": {
-        "types": "./dist/data/react/index.d.ts",
-        "default": "./dist/data/react/index.js"
-      },
-      "require": {
-        "types": "./dist/data/react/index.d.cts",
-        "default": "./dist/data/react/index.cjs"
-      }
-    },
     "./storage": {
       "import": {
         "types": "./dist/storage/index.d.ts",
         "default": "./dist/storage/index.js"
+      }
+    },
+    "./testing": {
+      "import": {
+        "types": "./dist/testing/index.d.ts",
+        "default": "./dist/testing/index.js"
+      },
+      "require": {
+        "types": "./dist/testing/index.d.cts",
+        "default": "./dist/testing/index.cjs"
       }
     }
   },
@@ -226,39 +141,22 @@
     "NOTICE"
   ],
   "scripts": {
-    "build": "tsup && node ../../scripts/dist-stamp.mjs stamp",
+    "build": "tsup && node finish-build.mjs && node ../../scripts/dist-stamp.mjs stamp",
     "typecheck": "tsc --noEmit",
     "check:dist": "node ../../scripts/dist-stamp.mjs check",
     "test": "vitest run",
     "test:run": "vitest run"
   },
   "dependencies": {
-    "@nostr-wot/wot": "^3.0.1",
+    "@nostr-wot/wot": "^4.0.0",
     "@noble/hashes": "^1.5.0",
-    "@nostr-wot/pq": "^1.0.0"
+    "nostr-tools": "^2.24.1"
   },
   "peerDependencies": {
-    "react": ">=16.8.0",
-    "nostr-tools": ">=2.0.0",
-    "@nostr-wot/auth": "^5.0.1-next.0",
-    "@nostr-wot/dm": "^2.0.1-next.0",
-    "@nostr-wot/wallet": "^2.0.1-next.0",
-    "@nostr-wot/ui": "^2.0.1-next.0"
+    "react": ">=18"
   },
   "peerDependenciesMeta": {
     "react": {
-      "optional": true
-    },
-    "@nostr-wot/auth": {
-      "optional": true
-    },
-    "@nostr-wot/dm": {
-      "optional": true
-    },
-    "@nostr-wot/wallet": {
-      "optional": true
-    },
-    "@nostr-wot/ui": {
       "optional": true
     }
   },
@@ -267,6 +165,11 @@
     "vitest": "^4.0.18",
     "nostr-tools": "^2.24.1",
     "typescript": "^5.3.0",
-    "tsup": "^8.0.1"
+    "tsup": "^8.0.1",
+    "@testing-library/react": "^16.3.2",
+    "jsdom": "^29.1.0"
+  },
+  "bin": {
+    "nostr-wot": "dist/cli/index.mjs"
   }
 }

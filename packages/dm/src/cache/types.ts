@@ -1,6 +1,7 @@
 import type { Event as NostrEvent } from "nostr-tools";
 import type { NostrSigner } from "nostr-wot-sdk/signers";
 import type { PqSealOptions } from "../index";
+import type { DMTransport } from "../delivery";
 
 export type DMMessage = {
   /** Source event id (kind 4 for NIP-04, kind 14 inner for NIP-17). */
@@ -37,14 +38,16 @@ export interface DMSession {
   myPubkey: string;
   /** Signer used for outbound encryption + inbound decryption. */
   signer: NostrSigner;
-  /** Relays to publish to + subscribe on. */
+  /** NIP-17 discovery and legacy NIP-04 relays. Never a fallback for gift-wrap publication. */
   relays: string[];
   /** Optional persistence backend; in-memory only if absent. */
   storage?: DMStorage;
-  /** Auto-discover the user's NIP-17 inbox relays (kind 10050). */
+  /** Auto-discover the user's incoming relays (kind 10050). Sends always use signed inboxes. */
   discoverInboxRelays?: boolean;
-  /** Internal: teardown for auto-persist subscription. Set by initDMSession. */
-  _autoPersistOff?: () => void;
+  /** Bound when this session is created. The caller owns any injected transport. */
+  readonly transport: DMTransport;
+  readonly signal: AbortSignal;
+  close(): void;
 }
 
 /**
@@ -65,7 +68,7 @@ export type SendDMOptions = {
   scheme?: "nip04" | "nip17";
   /**
    * Seal with a post-quantum envelope instead of plain NIP-44 (nip17 scheme only —
-   * nip04 has no post-quantum path and this is ignored there). Threaded straight
+   * nip04 has no post-quantum path and rejects this option). Threaded straight
    * through to `sealAndGiftWrap`'s `pq` option, and from there to
    * `session.signer.nip44Encrypt` — `sendDM` never touches key material.
    *
@@ -77,4 +80,6 @@ export type SendDMOptions = {
    * `Nip46Signer` currently does not — see its class doc).
    */
   pq?: PqSealOptions;
+  /** Opt in to a separately sealed sender copy. With pq, supply the sender’s own KEM key. */
+  selfCopy?: boolean | { pq: PqSealOptions };
 };

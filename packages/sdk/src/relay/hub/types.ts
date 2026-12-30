@@ -177,6 +177,8 @@ export interface SubscriptionHandle {
 export type QueryCacheMode = 'cached-ok' | 'fresh' | 'bypass';
 
 export interface QuerySpec {
+  /** Cancels only this reader. The last reader releases the shared wire query. */
+  readonly signal?: AbortSignal;
   readonly relays: readonly string[];
   readonly filters: readonly Filter[];
   readonly identityId?: string;

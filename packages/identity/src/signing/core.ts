@@ -46,7 +46,7 @@
  * caller of `handle` decides what to do with the value.
  */
 import type { SafeAccount } from '../accounts';
-import { PrivateKeySigner } from 'nostr-wot-sdk/signers';
+import { PrivateKeySigner } from './private-key.js';
 import {
   AUTHENTICATION_DENIED_ERROR,
   AUTHENTICATION_REQUESTER_KINDS,

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WoT } from '../src/wot';
-import { NetworkError, NotFoundError } from '../src/errors';
+import { NetworkError, NotFoundError, ValidationError } from '../src/errors';
+import { createWoTSource } from '../src/graph/wot-source';
 import { ORACLE_MAX_BATCH_TARGETS, ORACLE_MAX_HOPS } from '../src/utils';
 
 /**
@@ -304,11 +305,6 @@ describe('POST /distance/batch', () => {
   });
 
   it('raises a malformed result rather than filing it as no distance', async () => {
-    // batchCheck answers a failed request by filling every target with a null
-    // distance, which is right for a transient failure and wrong for a body this
-    // client cannot read: it would report "not in the web of trust" for a server
-    // speaking a contract nobody checked. Reading the answer therefore happens
-    // outside that catch.
     serve(() => ({ body: { from: ME, results: [{ from: ME, hops: 1, path_count: 1 }] } }));
     await expect(new WoT({ oracle: ORACLE, myPubkey: ME }).batchCheck([THEM])).rejects.toThrow(
       NetworkError
@@ -320,20 +316,62 @@ describe('POST /distance/batch', () => {
     );
   });
 
-  it('fills a transient failure with null distances and keeps going', async () => {
-    // A 503 is documented for overload, and the existing contract is that a failed
-    // batch reports null rather than throwing. That stays, and it is the only path
-    // that swallows anything.
+  it('rejects outages consistently instead of reporting a negative trust result', async () => {
     serve(() => ({ status: 503, body: { error: 'Overloaded', code: 'OVERLOADED' } }));
+    const wot = new WoT({ oracle: ORACLE, myPubkey: ME });
+    for (const run of [
+      () => wot.getDistance(THEM),
+      () => wot.getDetails(THEM),
+      () => wot.batchCheck([THEM]),
+      () => wot.getDistanceBatch([THEM]),
+      () => wot.filterByWoT([THEM]),
+    ]) {
+      await expect(run()).rejects.toMatchObject({ name: 'NetworkError', statusCode: 503 });
+    }
+  });
 
-    const results = await new WoT({ oracle: ORACLE, myPubkey: ME }).batchCheck([THEM, OTHER]);
-    expect(results.get(THEM)).toEqual({ pubkey: THEM, distance: null, inWoT: false });
-    expect(results.get(OTHER)).toEqual({ pubkey: OTHER, distance: null, inWoT: false });
+  it('never converts missing or mismatched oracle data into a graph answer', async () => {
+    const wot = new WoT({ oracle: ORACLE, myPubkey: ME });
+    for (const results of [
+      [],
+      [distanceResult(ME, OTHER, 1)],
+      [distanceResult(OTHER, THEM, 2)],
+      [{ from: ME, to: THEM, path_count: 1, mutual_follow: false }],
+    ]) {
+      serve(() => ({ body: { from: ME, results } }));
+      await expect(wot.batchCheck([THEM])).rejects.toThrow(NetworkError);
+    }
+    serve(() => ({ body: { from: ME, to: THEM } }));
+    await expect(wot.getDistance(THEM)).rejects.toThrow(NetworkError);
+  });
+
+  it('shares one POST implementation for ordered queries and the record APIs', async () => {
+    const targets = [THEM, OTHER, THEM];
+    serve(() => ({ body: { from: ME, results: targets.map(to => distanceResult(ME, to, to === THEM ? 2 : null, 3)) } }));
+    const wot = new WoT({ oracle: ORACLE, myPubkey: ME });
+    const ordered = await wot.lookupBatch(targets);
+    expect(ordered.map(row => row.pubkey)).toEqual(targets);
+    expect(JSON.parse(JSON.stringify(ordered)).map((row: {distance: number | null}) => row.distance)).toEqual([2, null, 2]);
+    await expect(wot.getDistanceBatch(targets)).resolves.toEqual({ [THEM]: 2, [OTHER]: null });
+    await expect(wot.getDistanceBatch(targets, true)).resolves.toEqual({ [THEM]: { hops: 2, paths: 3 }, [OTHER]: null });
+    expect(calls.map(call => call.method)).toEqual(['POST', 'POST', 'POST']);
+  });
+
+  it('skips network work when already cancelled', async () => {
+    serve(() => ({ status: 503 }));
+    const signal = AbortSignal.abort();
+    const wot = new WoT({ oracle: ORACLE, myPubkey: ME });
+    await expect(wot.getDistance(THEM, { signal })).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(wot.batchCheck([THEM], { signal })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(calls).toHaveLength(0);
   });
 
   it('never sends more than the 100 targets the oracle accepts', async () => {
     serve((url) => {
-      const body = url.pathname === '/distance/batch' ? { from: ME, results: [] } : {};
+      const { targets } = calls[calls.length - 1].body as { targets: string[] };
+      const body = url.pathname === '/distance/batch'
+        ? { from: ME, results: targets.map(t => distanceResult(ME, t, null)) }
+        : {};
       return { body };
     });
 
@@ -376,5 +414,37 @@ describe('request shape', () => {
     await expect(
       new WoT({ oracle: `${ORACLE}/wot`, myPubkey: ME }).getDistance(THEM)
     ).resolves.toBe(1);
+  });
+});
+
+describe('source isolation', () => {
+  it('keeps every query local and respects the graph root and depth', async () => {
+    serve(() => ({ status: 503 }));
+    const source = createWoTSource({
+      getRoot: () => ME,
+      getDistance: key => key === THEM ? { hops: 2, paths: 3 } : null,
+      isInWoT: key => key === THEM,
+      filterByWoT: keys => keys.filter(key => key === THEM),
+    });
+    const wot = new WoT({ source, myPubkey: ME, oracle: ORACLE });
+    await expect(wot.getDistance(THEM, { maxHops: 1 })).resolves.toBeNull();
+    await expect(wot.getDetails(THEM)).resolves.toEqual({ hops: 2, paths: 3 });
+    await expect(wot.getDistanceBetween(ME, THEM)).resolves.toBe(2);
+    await expect(wot.getDistanceBetween(OTHER, THEM)).rejects.toThrow(ValidationError);
+    await expect(wot.filterByWoT([THEM, OTHER])).resolves.toEqual([THEM]);
+    await expect(wot.getDistanceBatch([THEM, OTHER], true)).resolves.toEqual({ [THEM]: { hops: 2, paths: 3 }, [OTHER]: null });
+    expect((await wot.batchCheck([THEM])).get(THEM)).toEqual({ pubkey: THEM, distance: 2, inWoT: true });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('returns distance without inventing path counts for a distance-only source', async () => {
+    serve(() => ({ status: 503 }));
+    const source = { getDistance: () => 2, isInMyWoT: () => true, filterByWoT: (keys: string[]) => keys };
+    const wot = new WoT({ source });
+    await expect(wot.lookup(THEM)).resolves.toEqual({ pubkey: THEM, distance: 2, details: null });
+    await expect(wot.getDistanceBatch([THEM])).resolves.toEqual({ [THEM]: 2 });
+    await expect(wot.getDistanceBatch([THEM], true)).rejects.toThrow(ValidationError);
+    await expect(wot.getDistanceBetween(ME, THEM)).rejects.toThrow(ValidationError);
+    expect(calls).toHaveLength(0);
   });
 });

@@ -120,12 +120,26 @@ export function rejectImpatient(entry: SocketEntry, err: Error): void {
 }
 
 /** A promise that settles with the entry's next handshake, or rejects after `timeoutMs`. */
-export function addWaiter(entry: SocketEntry, timeoutMs: number, failFast: boolean): Promise<void> {
+export function addWaiter(entry: SocketEntry, timeoutMs: number, failFast: boolean, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(signal.reason);
   return new Promise<void>((resolve, reject) => {
-    const waiter: Waiter = { resolve, reject, timer: null, failFast };
-    waiter.timer = setTimeout(() => {
+    const detach = () => signal?.removeEventListener('abort', abort);
+    const waiter: Waiter = {
+      resolve() { detach(); resolve(); },
+      reject(err) { detach(); reject(err); },
+      timer: null,
+      failFast,
+    };
+    const cancel = (reason: unknown) => {
       entry.waiters = entry.waiters.filter((w) => w !== waiter);
-      reject(new Error(`relay ${entry.url} unreachable (${entry.lastError ?? entry.connection})`));
+      if (waiter.timer !== null) clearTimeout(waiter.timer);
+      detach();
+      reject(reason);
+    };
+    const abort = () => cancel(signal?.reason);
+    signal?.addEventListener('abort', abort, { once: true });
+    waiter.timer = setTimeout(() => {
+      cancel(new Error(`relay ${entry.url} unreachable (${entry.lastError ?? entry.connection})`));
     }, timeoutMs);
     entry.waiters.push(waiter);
   });

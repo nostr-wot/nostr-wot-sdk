@@ -15,5 +15,5 @@ export default defineConfig({
   outDir: "dist",
   treeshake: true,
   splitting: false,
-  external: ["nostr-tools", "nostr-wot-sdk/signers", "jose"],
+  external: ["nostr-tools", "jose"],
 });

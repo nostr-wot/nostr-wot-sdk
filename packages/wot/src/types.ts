@@ -25,12 +25,16 @@ export interface WoTFallbackOptions {
 
 /**
  * A local Web-of-Trust query source that answers distance/membership queries
- * without the remote Oracle. `@nostr-wot/graph`'s `WotGraph.asWoTSource()`
+ * without the remote Oracle. `@nostr-wot/wot/graph`'s `WotGraph.asWoTSource()`
  * returns a structurally-compatible object.
  */
 export interface WoTLocalSource {
   /** Distance in hops to `target`, or `null` if unreached/unknown. */
-  getDistance(target: string): number | null;
+  getDistance(target: string, maxHops?: number): number | null;
+  /** Optional details. Distance-only adapters can omit this method. */
+  getDetails?(target: string, maxHops?: number): DistanceResult | null;
+  /** The root of a single-source graph, when known. */
+  getRoot?(): string | null;
   /** Whether `target` is within `maxHops`. */
   isInMyWoT(target: string, maxHops?: number): boolean;
   /** Trusted subset of `pubkeys`, sorted by score descending. */
@@ -66,9 +70,8 @@ export interface WoTOptions {
    */
   fallback?: WoTFallbackOptions;
   /**
-   * Optional local query source (e.g. from `@nostr-wot/graph`). When provided,
-   * `getDistance`, `isInMyWoT`, and `filterByWoT` resolve from it instead of
-   * the Oracle. Additive: all other methods still use the Oracle.
+   * Supplying a source keeps every query local, including details and batches.
+   * Use a separate WoT instance for explicit Oracle access.
    */
   source?: WoTLocalSource;
 }
@@ -77,6 +80,8 @@ export interface WoTOptions {
  * Options for query methods
  */
 export interface QueryOptions {
+  /** Stop a pending query, including outstanding batch requests. */
+  signal?: AbortSignal;
   /**
    * Maximum search depth for this query.
    *
@@ -101,7 +106,7 @@ export interface QueryOptions {
 /**
  * Options for getDistanceBatch
  */
-export interface DistanceBatchOptions {
+export interface DistanceBatchOptions extends QueryOptions {
   /**
    * Include path count in results
    */
@@ -153,4 +158,11 @@ export interface BatchResult {
    * Whether in WoT within maxHops
    */
   inWoT: boolean;
+}
+
+/** A single lookup. A source can know a distance without counting paths. */
+export interface TrustLookup {
+  pubkey: string;
+  distance: number | null;
+  details: DistanceResult | null;
 }

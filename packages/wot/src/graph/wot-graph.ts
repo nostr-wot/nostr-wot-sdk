@@ -7,13 +7,12 @@
  * cached graph, `crawl()` to build/refresh it, then run O(1)/O(n) queries.
  */
 
-import { RelayPool } from 'nostr-wot-sdk/relay';
-import { SimplePool } from 'nostr-tools';
-import { useWebSocketImplementation } from 'nostr-tools/pool';
+import { AbstractSimplePool } from 'nostr-tools/pool';
+import { verifyEvent } from 'nostr-tools/pure';
 
 import { GraphStorage } from './storage';
 import { LocalGraph } from './graph';
-import { GraphCrawler, CrawlError, type CrawlPool } from './crawl';
+import { GraphCrawler, type CrawlPool } from './crawl';
 import { calculateScore, DEFAULT_SCORING } from './scoring';
 import { createWoTSource } from './wot-source';
 import type {
@@ -54,13 +53,12 @@ export class WotGraph {
   readonly namespace: string;
   private relays: string[];
   private scoring: ScoringConfig;
-  private websocketImplementation?: WebSocketLike;
 
   private storage: GraphStorage;
   private graph: LocalGraph;
 
-  private pool: CrawlPool | null;
-  private ownPool: RelayPool | null = null;
+  private readonly pool: CrawlPool;
+  private ownPool: AbstractSimplePool | null = null;
   private crawler: GraphCrawler | null = null;
 
   private root: string | null = null;
@@ -72,8 +70,21 @@ export class WotGraph {
     this.namespace = options.namespace;
     this.relays = [...options.relays];
     this.scoring = mergeScoring(options.scoring);
-    this.websocketImplementation = options.websocketImplementation;
-    this.pool = options.pool ?? null;
+    const { websocketImplementation } = options;
+    this.pool = options.pool ?? {
+      subscribe: ({ kinds, authors, limit }, handlers) => {
+        // The base pool accepts a per-instance socket without changing the global default.
+        this.ownPool ??= new AbstractSimplePool({
+          verifyEvent,
+          websocketImplementation,
+          maxWaitForConnection: 3000,
+        });
+        return this.ownPool.subscribe(this.relays, { kinds, authors, limit }, {
+          onevent: handlers.onEvent,
+          oneose: handlers.onEose,
+        });
+      },
+    };
 
     this.storage = new GraphStorage(this.namespace);
     this.graph = new LocalGraph(this.storage);
@@ -108,8 +119,7 @@ export class WotGraph {
     const run = (async (): Promise<CrawlResult> => {
       try {
         await this.storage.open();
-        const pool = this.resolvePool();
-        this.crawler = new GraphCrawler({ pool, storage: this.storage, relays: this.relays });
+        this.crawler = new GraphCrawler({ pool: this.pool, storage: this.storage, relays: this.relays });
         const result = await this.crawler.crawl(rootPubkey, {
           maxDepth: opts.maxDepth,
           maxHops: opts.maxHops,
@@ -240,26 +250,11 @@ export class WotGraph {
     if (this.ownPool) {
       this.ownPool.destroy();
       this.ownPool = null;
-      this.pool = null;
     }
   }
 
   private notify(): void {
     for (const cb of this.listeners) cb();
-  }
-
-  private resolvePool(): CrawlPool {
-    if (this.pool) return this.pool;
-    if (this.relays.length === 0) throw new CrawlError('no relays connected');
-    if (this.websocketImplementation) {
-      useWebSocketImplementation(this.websocketImplementation);
-    }
-    const rp = new RelayPool({ urls: this.relays });
-    rp.ensurePool(() => new SimplePool());
-    this.ownPool = rp;
-    // RelayPool.subscribe(filter, { onEvent, onEose }) is structurally compatible.
-    this.pool = rp as unknown as CrawlPool;
-    return this.pool;
   }
 }
 

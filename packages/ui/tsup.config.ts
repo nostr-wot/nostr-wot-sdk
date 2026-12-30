@@ -15,10 +15,14 @@ export default defineConfig({
     "react",
     "react-dom",
     "nostr-tools",
+    "@nostr-wot/identity/signing",
+    "nostr-wot-sdk/react",
     "nostr-wot-sdk/data",
     "nostr-wot-sdk/signers",
   ],
   esbuildOptions(o) {
     o.jsx = "automatic";
+    // Keep the ESM-only signer lazy in both builds, including CommonJS.
+    o.supported = { ...o.supported, "dynamic-import": true };
   },
 });

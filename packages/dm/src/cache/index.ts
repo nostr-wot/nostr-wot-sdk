@@ -1,5 +1,6 @@
 import { hydrateMessages, _sessionState, _resetSession } from "./store";
-import { evictIfNeeded } from "./eviction";
+import { evictIfNeeded, setFollowSet } from "./eviction";
+import { createDMHub, type DMTransport } from "../delivery";
 import type { DMMessage, DMSession, DMStorage } from "./types";
 
 export type { DMMessage, DMConversation, DMSession, DMStorage, SendDMOptions } from "./types";
@@ -11,7 +12,8 @@ export {
   relaysForPartner,
   KIND_NIP17_INBOX_RELAYS,
 } from "./inbox";
-export { sendDM } from "./send";
+export { sendDM, sendDMWithReceipt } from "./send";
+export { DMDeliveryError, type DMRelayReceipt, type DMSendReceipt, type DMTransport } from "../delivery";
 export { backfillInbox } from "./backfill";
 export type { BackfillOptions, BackfillResult } from "./backfill";
 export {
@@ -46,7 +48,7 @@ export {
  * session handle. The caller typically immediately calls
  * `subscribeInbox(session)` to start receiving inbound messages.
  *
- * Idempotent per `myPubkey` — calling twice returns the same session.
+ * Each call owns a lifetime. Sessions for the same public key share the inbox cache.
  *
  * `autoPersist` (default `true` when `storage` is set): debounced save on
  * every cache mutation. Set `false` and call `persistDMSession` manually
@@ -60,16 +62,36 @@ export async function initDMSession(args: {
   myPubkey: string;
   signer: DMSession["signer"];
   relays: string[];
+  /** Optional configured relay hub. It remains owned by the caller. */
+  transport?: DMTransport;
+  /** Aborting is equivalent to closing this session. */
+  signal?: AbortSignal;
   storage?: DMSession["storage"];
   discoverInboxRelays?: boolean;
   autoPersist?: boolean;
   autoPersistDebounceMs?: number;
   evictionCap?: number;
 }): Promise<DMSession> {
+  args.signal?.throwIfAborted();
+  const lifetime = new AbortController();
+  const signal = lifetime.signal;
+  const owned = args.transport ? undefined : createDMHub();
+  const state = _sessionState(args.myPubkey);
+  const close = () => lifetime.abort(args.signal?.reason);
+  state.closers.add(close);
+  args.signal?.addEventListener("abort", close, { once: true });
+  signal.addEventListener("abort", () => {
+    state.closers.delete(close);
+    args.signal?.removeEventListener("abort", close);
+    owned?.dispose();
+  }, { once: true });
+
   const session: DMSession = {
+    transport: args.transport ?? owned!,
+    signal, close,
     myPubkey: args.myPubkey,
     signer: args.signer,
-    relays: args.relays,
+    relays: [...args.relays],
     ...(args.storage !== undefined ? { storage: args.storage } : {}),
     ...(args.discoverInboxRelays !== undefined
       ? { discoverInboxRelays: args.discoverInboxRelays }
@@ -78,17 +100,17 @@ export async function initDMSession(args: {
   if (args.storage) {
     try {
       const persisted = await args.storage.load(args.myPubkey);
-      hydrateMessages(args.myPubkey, persisted);
+      if (!signal.aborted) hydrateMessages(args.myPubkey, persisted);
     } catch {
       /* storage unavailable; continue with empty cache */
     }
   }
 
+  signal.throwIfAborted();
   const cap = args.evictionCap ?? 2000;
   const debounceMs = args.autoPersistDebounceMs ?? 500;
   const autoPersist = args.autoPersist ?? Boolean(args.storage);
 
-  const state = _sessionState(args.myPubkey);
   let timer: ReturnType<typeof setTimeout> | null = null;
   const off = state.conversations.subscribe(args.myPubkey, () => {
     evictIfNeeded(args.myPubkey, cap);
@@ -100,26 +122,25 @@ export async function initDMSession(args: {
       });
     }, debounceMs);
   });
-  session._autoPersistOff = () => {
+  signal.addEventListener("abort", () => {
     if (timer) clearTimeout(timer);
     off();
-  };
+  }, { once: true });
 
   return session;
 }
 
 /**
- * Tear down a session: stops auto-persist + eviction subscriptions. Does
+ * Stop session queries, inbox subscriptions, auto-persist and eviction. Does
  * NOT clear cached messages — call `clearDMSession` for that.
  */
 export function closeDMSession(session: DMSession): void {
-  session._autoPersistOff?.();
-  session._autoPersistOff = undefined;
+  session.close();
 }
 
 /**
- * Wipe all in-memory state for `myPubkey` (cache, follow set, read
- * cursors). Optionally clear persisted storage too. Use on logout /
+ * Close sessions for `myPubkey` and clear conversations and follow policy.
+ * Optionally clear persisted messages too. Use on logout /
  * account-switch.
  */
 export async function clearDMSession(
@@ -127,6 +148,7 @@ export async function clearDMSession(
   opts: { storage?: DMStorage; clearStorage?: boolean } = {},
 ): Promise<void> {
   _resetSession(myPubkey);
+  setFollowSet(myPubkey, null);
   if (opts.clearStorage && opts.storage) {
     try {
       await opts.storage.save(myPubkey, {});
@@ -142,6 +164,7 @@ export async function clearDMSession(
  * subscriber if you want auto-save.
  */
 export async function persistDMSession(session: DMSession): Promise<void> {
+  session.signal.throwIfAborted();
   if (!session.storage) return;
   const state = _sessionState(session.myPubkey);
   const out: Record<string, ReturnType<typeof Array.from>> = {};

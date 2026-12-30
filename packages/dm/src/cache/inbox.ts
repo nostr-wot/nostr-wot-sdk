@@ -1,6 +1,6 @@
-import type { Event as NostrEvent, EventTemplate } from "nostr-tools";
+import type { Event as NostrEvent, EventTemplate, Filter } from "nostr-tools";
 import type { NostrSigner } from "nostr-wot-sdk/signers";
-import { fetchRelayList, getPool, sharedCoalescer } from "nostr-wot-sdk/data";
+import { parseRelayList } from "nostr-wot-sdk/data";
 import {
   KIND_GIFT_WRAP,
   KIND_NIP04_DM,
@@ -9,15 +9,17 @@ import {
 } from "../index";
 import { ingestMessage } from "./store";
 import type { DMMessage, DMSession } from "./types";
+import {
+  KIND_NIP17_INBOX_RELAYS, latestRelayList, lookupInbox, publishWithReceipt, withTransport,
+  type DMTransport,
+} from "../delivery";
 
-const KIND_NIP17_INBOX_RELAYS = 10050;
 export { KIND_NIP17_INBOX_RELAYS };
 
 /**
  * Publish a kind-10050 event listing the relays the user wants to
  * receive NIP-17 DMs on. Other clients sending us gift-wrapped DMs look
- * up this event to know where to publish; without it, our DMs only
- * arrive from senders who happen to share a relay with us.
+ * up this event to know where to publish.
  *
  * Single-shot: typically called once on DM-session bootstrap, or on
  * signer attach.
@@ -26,6 +28,7 @@ export async function publishInboxRelays(
   signer: NostrSigner,
   publishRelays: string[],
   inboxRelays: string[],
+  transport?: DMTransport,
 ): Promise<NostrEvent> {
   const template: EventTemplate = {
     kind: KIND_NIP17_INBOX_RELAYS,
@@ -34,148 +37,103 @@ export async function publishInboxRelays(
     tags: inboxRelays.map((url) => ["relay", url]),
   };
   const event = await signer.signEvent(template);
-  const pool = getPool();
-  await Promise.allSettled(pool.publish(publishRelays, event));
+  await withTransport(transport, t => publishWithReceipt(t, publishRelays, event));
   return event;
 }
 
-/**
- * Look up the user's NIP-17 inbox relays (kind 10050). Other clients
- * publishing wraps to us inspect this list — we MUST subscribe on these
- * relays or we'll miss inbound DMs.
- *
- * Falls back to the session's configured relay set if no kind 10050 is
- * published.
- */
-export async function fetchInboxRelays(
+/** Return the published inbox list or an empty array. Discovery relays are never added. */
+export function fetchInboxRelays(
   pubkey: string,
-  fallbackRelays: string[],
+  discoveryRelays: string[],
+  transport?: DMTransport,
 ): Promise<string[]> {
-  const events = await sharedCoalescer.querySync(
-    [{ kinds: [KIND_NIP17_INBOX_RELAYS], authors: [pubkey], limit: 1 }],
-    { relays: fallbackRelays, timeoutMs: 5000 },
-  );
-  const newest = events.reduce<NostrEvent | null>(
-    (acc: NostrEvent | null, e: NostrEvent) =>
-      !acc || e.created_at > acc.created_at ? e : acc,
-    null,
-  );
-  if (!newest) return fallbackRelays;
-  const relays = newest.tags
-    .filter((t: string[]) => t[0] === "relay" && typeof t[1] === "string")
-    .map((t: string[]) => t[1]!)
-    .filter((r: string) => r.startsWith("ws"));
-  return relays.length > 0 ? [...new Set([...relays, ...fallbackRelays])] : fallbackRelays;
+  return withTransport(transport, t => lookupInbox(t, pubkey, discoveryRelays));
 }
 
-/**
- * Subscribe to inbound DMs (both NIP-04 kind-4 and NIP-17 kind-1059
- * gift wraps). Each event is decrypted with the session's signer and
- * pushed into the cache. Returns a teardown function.
- *
- * Two parallel subscriptions, one per kind. The coalescer dedupes
- * concurrent reads from other consumers (profile cache, follows, etc).
- */
+/** Live and historical inbox reads follow the same discovery policy. */
+export async function receiveRelays(session: DMSession, signal: AbortSignal): Promise<string[]> {
+  if (session.discoverInboxRelays === false) return session.relays;
+  return lookupInbox(session.transport, session.myPubkey, session.relays, signal);
+}
+
+/** Subscribe until the returned teardown is called or the owning session closes. */
 export function subscribeInbox(session: DMSession): () => void {
-  const myPk = session.myPubkey;
-  let inboxRelays: string[] = session.relays;
-  let unsubA: (() => void) | null = null;
-  let unsubB: (() => void) | null = null;
-  let unsubC: (() => void) | null = null;
-  let cancelled = false;
+  session.signal.throwIfAborted();
+  const { myPubkey, transport } = session;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const stop = () => controller.abort();
+  session.signal.addEventListener("abort", stop, { once: true });
+  signal.addEventListener("abort", () => session.signal.removeEventListener("abort", stop), { once: true });
 
-  void (async () => {
-    if (session.discoverInboxRelays !== false) {
-      inboxRelays = await fetchInboxRelays(myPk, session.relays);
-    }
-    if (cancelled) return;
-
-    // NIP-04 inbound: kind 4 with #p == me
-    unsubA = sharedCoalescer.enqueue({
-      filters: [{ kinds: [KIND_NIP04_DM], "#p": [myPk] }],
-      relays: inboxRelays,
-      onEvent: (e) => void handleNip04(session, e),
+  function listen(relays: string[], filters: Filter[]) {
+    if (signal.aborted || !relays.length) return;
+    const handle = transport.subscribe({
+      relays, filters, priority: "dm",
+      onEvent: event => { void ingestInboxEvent(session, event, signal); },
     });
+    if (signal.aborted) handle.release();
+    else signal.addEventListener("abort", () => handle.release(), { once: true });
+  }
 
-    // NIP-04 outbound (so we see our own messages echoed by relays): authored by me
-    unsubB = sharedCoalescer.enqueue({
-      filters: [{ kinds: [KIND_NIP04_DM], authors: [myPk] }],
-      relays: inboxRelays,
-      onEvent: (e) => void handleNip04(session, e),
-    });
-
-    // NIP-17 inbound: kind 1059 with #p == me
-    unsubC = sharedCoalescer.enqueue({
-      filters: [{ kinds: [KIND_GIFT_WRAP], "#p": [myPk] }],
-      relays: inboxRelays,
-      onEvent: (e) => void handleGiftWrap(session, e),
-    });
-  })();
-
-  return () => {
-    cancelled = true;
-    unsubA?.();
-    unsubB?.();
-    unsubC?.();
-  };
+  try {
+    listen(session.relays, [
+      { kinds: [KIND_NIP04_DM], "#p": [myPubkey] },
+      { kinds: [KIND_NIP04_DM], authors: [myPubkey] },
+    ]);
+  } catch (error) {
+    stop();
+    throw error;
+  }
+  void receiveRelays(session, signal)
+    .then(relays => listen(relays, [{ kinds: [KIND_GIFT_WRAP], "#p": [myPubkey] }]))
+    .catch(() => { /* no inbox subscription when discovery fails */ });
+  return stop;
 }
 
-async function handleNip04(session: DMSession, event: NostrEvent): Promise<void> {
+/** Returns the partner only when a new message was cached. */
+export async function ingestInboxEvent(
+  session: DMSession,
+  event: NostrEvent,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  if (signal.aborted) return;
+  const { signer, myPubkey } = session;
   try {
-    const plaintext = await decryptNip04(session.signer, event);
-    const partnerPk =
-      event.pubkey === session.myPubkey
-        ? event.tags.find((t) => t[0] === "p")?.[1]
-        : event.pubkey;
-    if (!partnerPk) return;
-    const msg: DMMessage = {
-      id: event.id,
-      fromPubkey: event.pubkey,
-      partnerPubkey: partnerPk,
-      content: plaintext,
-      createdAt: event.created_at,
-      scheme: "nip04",
-      raw: event,
-    };
-    ingestMessage(session.myPubkey, msg);
+    let message: DMMessage;
+    if (event.kind === KIND_NIP04_DM) {
+      const partner = event.pubkey === myPubkey ? event.tags.find(t => t[0] === "p")?.[1] : event.pubkey;
+      if (!partner) return;
+      message = {
+        id: event.id, fromPubkey: event.pubkey, partnerPubkey: partner,
+        content: await decryptNip04(signer, event, signal),
+        createdAt: event.created_at, scheme: "nip04", raw: event,
+      };
+    } else if (event.kind === KIND_GIFT_WRAP) {
+      const { message: rumor, senderPubkey } = await unwrapGiftWrap(signer, event, signal);
+      const partner = senderPubkey === myPubkey ? rumor.tags.find(t => t[0] === "p")?.[1] : senderPubkey;
+      if (!partner) return;
+      message = {
+        id: rumor.id, fromPubkey: senderPubkey, partnerPubkey: partner,
+        content: rumor.content, createdAt: rumor.created_at, scheme: "nip17", raw: event,
+      };
+    } else return;
+    if (!signal.aborted && ingestMessage(myPubkey, message)) return message.partnerPubkey;
   } catch {
-    /* decryption failure (likely a different recipient); skip */
+    /* A mixed inbox can contain undecryptable events. */
   }
 }
 
-async function handleGiftWrap(session: DMSession, event: NostrEvent): Promise<void> {
-  try {
-    const { message, senderPubkey } = await unwrapGiftWrap(session.signer, event);
-    const partnerPk =
-      senderPubkey === session.myPubkey
-        ? message.tags.find((t) => t[0] === "p")?.[1]
-        : senderPubkey;
-    if (!partnerPk) return;
-    const msg: DMMessage = {
-      id: message.id,
-      fromPubkey: senderPubkey,
-      partnerPubkey: partnerPk,
-      content: message.content,
-      createdAt: message.created_at,
-      scheme: "nip17",
-      raw: event,
-    };
-    ingestMessage(session.myPubkey, msg);
-  } catch {
-    /* not addressed to us, or decrypt failed; skip */
-  }
-}
-
-/**
- * Re-fetch a partner's NIP-65 write relays (outbox model) and merge
- * with the session's defaults. Use when querying or sending to a
- * specific partner.
- */
-export async function relaysForPartner(
+/** Legacy NIP-04 only. Never use NIP-65 outbox relays for a gift wrap. */
+export function relaysForPartner(
   partnerPubkey: string,
   defaults: string[],
+  transport?: DMTransport,
+  signal?: AbortSignal,
 ): Promise<string[]> {
-  const list = await fetchRelayList(partnerPubkey, defaults).catch(() => null);
-  if (!list || list.write.length === 0) return defaults;
-  return [...new Set([...list.write, ...defaults])];
+  return withTransport(transport, async t => {
+    const event = await latestRelayList(t, partnerPubkey, defaults, 10002, signal).catch(() => undefined);
+    signal?.throwIfAborted();
+    return event ? [...new Set([...parseRelayList(event, "public").write, ...defaults])] : defaults;
+  });
 }

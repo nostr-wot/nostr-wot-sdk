@@ -126,7 +126,10 @@ function hashPath(hash, root, skip = () => false) {
 /** One hex hash over every build input of the package at `pkg`, the resolved tsconfig and the toolchain. */
 export function hashBuildInputs(pkg, { tools = toolVersions() } = {}) {
   const hash = createHash('sha256');
-  for (const input of BUILD_INPUTS) {
+  const inputs = existsSync(join(pkg, 'finish-build.mjs'))
+    ? [...BUILD_INPUTS, 'finish-build.mjs', '../../docs/generated/sdk.json']
+    : BUILD_INPUTS;
+  for (const input of inputs) {
     hash.update(input + ':');
     hashPath(hash, join(pkg, input));
     hash.update('\n');

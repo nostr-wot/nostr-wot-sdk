@@ -1,5 +1,9 @@
 # @nostr-wot/dm
 
+## 3.0.0
+
+NIP-17 delivery uses advertised recipient inboxes only. Handle typed delivery failures and relay acknowledgements, explicitly request sender copies and close the session when an account changes. Pass an optional caller-owned relay transport for connection sharing.
+
 ## 2.0.1
 
 ### Patch Changes

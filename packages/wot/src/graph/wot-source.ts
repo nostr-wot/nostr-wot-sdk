@@ -8,17 +8,17 @@ import type { FilterByWoTOptions, WoTLocalSource } from './types';
 
 /** Minimal surface {@link createWoTSource} needs from a graph. */
 export interface WoTSourceGraph {
-  getDistance(pubkey: string): { hops: number; paths: number } | null;
+  getRoot?(): string | null;
+  getDistance(pubkey: string, maxHops?: number): { hops: number; paths: number } | null;
   isInWoT(pubkey: string, maxHops?: number): boolean;
   filterByWoT(pubkeys: string[], opts?: FilterByWoTOptions): string[];
 }
 
 export function createWoTSource(graph: WoTSourceGraph): WoTLocalSource {
   return {
-    getDistance(target: string): number | null {
-      const info = graph.getDistance(target);
-      return info ? info.hops : null;
-    },
+    getRoot: graph.getRoot?.bind(graph),
+    getDetails: (target, maxHops) => graph.getDistance(target, maxHops),
+    getDistance: (target, maxHops) => graph.getDistance(target, maxHops)?.hops ?? null,
     isInMyWoT(target: string, maxHops?: number): boolean {
       return graph.isInWoT(target, maxHops);
     },

@@ -1,5 +1,5 @@
 /**
- * `@nostr-wot/signer-core` — the pipeline every `@nostr-wot` signer runs requests through.
+ * `@nostr-wot/identity/signing` provides the signer request pipeline.
  *
  * One request contract for every transport, the permission gate in front of everything, the
  * approval queue with its caps and timeout, the vault as the only source of key material, and
@@ -66,6 +66,8 @@ export type { VaultPort, PermissionsPort, AuthenticationGrantsPort, ImportedPqKe
 export { SignerError, type SignerErrorCode } from './errors.js';
 export { validateRequest, validateBatchRequest, utf8ByteLength, disclosedRequest, disclosedBatch } from './schema.js';
 export { ApprovalQueue, type ApprovalQueueOptions, type TrackInput } from './queue.js';
+// Direct signing is for the host's own events. Route caller requests through SignerCore.
+export { PrivateKeySigner, type PrivateKeySignerOptions } from './private-key.js';
 export { SignerCore, permissionOrigin, requesterOf } from './core.js';
 /**
  * The requester a non-web host resolves for an authentication request, and the key its

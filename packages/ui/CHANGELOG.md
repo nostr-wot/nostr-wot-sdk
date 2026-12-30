@@ -1,5 +1,9 @@
 # @nostr-wot/ui
 
+## 3.0.0
+
+Connect login controls to the shared SDK session. Persistence now requires an explicit storage adapter. Local signer generation and import use the identity package.
+
 ## 2.0.1
 
 ### Patch Changes

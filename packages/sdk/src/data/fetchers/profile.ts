@@ -1,6 +1,6 @@
 import type { Event } from "nostr-tools";
 import { fastNewest } from "../internal/sub";
-import { getDefaultRelays, getProfileAggregators } from "../pool";
+import { getPool, getDefaultRelays, getProfileAggregators } from "../pool";
 import { parseKind0, type ProfileEntry } from "../parsers/kind0";
 import { relaysForAuthor } from "../outbox";
 
@@ -18,6 +18,7 @@ export async function fetchProfile(
   pubkey: string,
   relays?: string[],
 ): Promise<ProfileEntry | null> {
+  const pool = getPool();
   const targetRelays = relays
     ? relays
     : [...new Set([
@@ -25,7 +26,7 @@ export async function fetchProfile(
         ...getDefaultRelays(),
         ...(await relaysForAuthor(pubkey).catch(() => getDefaultRelays())),
       ])];
-  const event = await fastNewest(targetRelays, { kinds: [0], authors: [pubkey] });
+  const event = await fastNewest(targetRelays, { kinds: [0], authors: [pubkey] }, undefined, pool);
   return event ? parseKind0(event) : null;
 }
 
@@ -40,6 +41,7 @@ export function streamProfile(
   onUpdate: (entry: ProfileEntry) => void,
   relays?: string[],
 ): () => void {
+  const pool = getPool();
   let teardown = () => {};
   let cancelled = false;
   void (async () => {
@@ -53,8 +55,7 @@ export function streamProfile(
     if (cancelled) return;
 
     let newest: Event | null = null;
-    const { getPool } = await import("../pool");
-    const sub = getPool().subscribeMany(targetRelays, { kinds: [0], authors: [pubkey] }, {
+    const sub = pool.subscribeMany(targetRelays, { kinds: [0], authors: [pubkey] }, {
       onevent(event) {
         if (!newest || event.created_at > newest.created_at) {
           newest = event;

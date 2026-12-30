@@ -8,14 +8,15 @@ export default defineConfig({
   },
   format: ['cjs', 'esm'],
   dts: { compilerOptions: { rootDir: '../..' } },
-    tsconfig: 'tsconfig.build.json',
+  tsconfig: 'tsconfig.build.json',
   clean: true,
   sourcemap: true,
   target: 'es2018',
   outDir: 'dist',
   treeshake: true,
-  splitting: false,
-  external: ['react', 'nostr-tools', 'nostr-wot-sdk/data', 'nostr-wot-sdk/signers'],
+  // Cache functions and React hooks must share one inbox store per module format.
+  splitting: true,
+  external: ['react', 'nostr-tools', 'nostr-wot-sdk/react', 'nostr-wot-sdk/data', 'nostr-wot-sdk/signers'],
   esbuildOptions(o) {
     o.jsx = 'automatic';
   },

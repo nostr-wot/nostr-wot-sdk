@@ -1,69 +1,72 @@
-# Choose packages for your Nostr application
+# Choose packages for a Nostr app
 
-This guide describes the eight maintained packages. Use the [migration table](package-migration.md) when updating an existing consumer..
+Start with [the SDK client](https://nostrwot.com/docs/sdk/core/setup) for public profiles, notes, follows and trust queries. Add a package when your app needs a specific capability. If you already use an earlier release, follow the [v4 migration guide](package-migration.md).
 
-## Start with the job
-
-| What you are building | Start here | Add when needed |
-| --- | --- | --- |
-| A feed, profile page or social client | `nostr-wot-sdk/data` | `/data/cache` for caching, `/data/react` for hooks, `/signers` for signing. |
-| A custom relay client or connection monitor | `nostr-wot-sdk/relay` | `/relay/react` for React status views. |
-| A login screen | `@nostr-wot/ui` | `@nostr-wot/auth` if the server needs its own authenticated session. |
-| An extension or mobile signer | `@nostr-wot/identity/accounts`, `/vault`, `/permissions`, `/signing` | `/bunker` to serve remote NIP-46 clients; `nostr-wot-sdk/storage` for the storage port. |
-| A private inbox | `@nostr-wot/dm` | `/cache` for inbox state, `/react` for hooks. |
-| Invoice payments or tipping | `@nostr-wot/wallet` | `/react` for UI hooks; `/nwc` for the NWC-focused entry. |
-| Follow-distance filtering | `@nostr-wot/wot` | `/graph` for local crawling and IndexedDB instead of Oracle queries. |
-| File uploads | `nostr-wot-sdk/blossom` | A compatible signer for authorization. |
-| Post-quantum identity and encryption | `@nostr-wot/pq` | A signer backend that explicitly supports the requested hybrid scheme. |
-
-## Install packages, import modules
+## Try a local trust query
 
 ```bash
-npm install nostr-wot-sdk nostr-tools
+npm install nostr-wot-sdk
 ```
 
 ```ts
-import { fetchProfile } from 'nostr-wot-sdk/data';
-import { Nip07Signer, isNip07Available } from 'nostr-wot-sdk/signers';
+import { createClient } from 'nostr-wot-sdk';
+import { demoGraph } from 'nostr-wot-sdk/testing';
+
+const { alice, carol, source } = demoGraph();
+const client = createClient({ trust: source });
+try {
+  const result = await client.trust.distance({ from: alice, to: carol });
+  if (result.status === 'found') console.log(result.hops); // 2
+} finally {
+  client.close();
+}
 ```
 
-Subpaths are entry points inside a package, not independently installable npm names. Declare every directly imported package in your application's dependencies. Install required peers explicitly and use one compatible `nostr-tools` and React version across the app. React is optional until you import a React entry point. Install `react-dom` for the login UI.
+The fixture uses three synthetic public keys and runs offline. To read profiles, pass `relays` to `createClient` and call `client.profiles.get(pubkey)`. To query an Oracle, choose `trust: { oracle: url }`. The server receives the root and target public keys. A local source uses `trust: { local: graph.asWoTSource(), root }` and never falls back to HTTP. Use `unreached` for a completed search with no path within the depth limit. Show `unavailable` separately when the source fails.
 
-## App signing versus signer hosting
+## Pick a starting point
 
-Use `nostr-wot-sdk/signers` to ask a user's browser extension or remote bunker for signatures. A `PrivateKeySigner` is available for code that intentionally holds a private key in its own process. For another backend, implement the exported `NostrSigner` interface in your application.
+| Goal | Install | First import |
+| --- | --- | --- |
+| Read public data, query trust or prepare notes | [`nostr-wot-sdk`](../packages/sdk/README.md) | `createClient` from `nostr-wot-sdk` |
+| Use the client in React | `nostr-wot-sdk` and `react` | `NostrProvider`, `useProfile` and `useTrustDistance` from [`nostr-wot-sdk/react`](modules/data.md#react-hooks) |
+| Add a login button | [`@nostr-wot/ui`](../packages/ui/README.md), `react` and `react-dom` | `LoginButton` from `@nostr-wot/ui` |
+| Verify a login on an HTTP server | [`@nostr-wot/auth`](../packages/auth/README.md) | `createAuthService` from `@nostr-wot/auth` and `loginWithSigner` from `@nostr-wot/auth/client` |
+| Send a private message | [`@nostr-wot/dm`](../packages/dm/README.md) | `initDMSession` and `sendDMWithReceipt` from `@nostr-wot/dm/cache` |
+| Pay an invoice or request a zap | [`@nostr-wot/wallet`](../packages/wallet/README.md) | `NwcClient` and `requestZapInvoice` from `@nostr-wot/wallet` |
+| Crawl follows locally or use the Oracle API directly | [`@nostr-wot/wot`](../packages/wot/README.md) | `WotGraph` from [`@nostr-wot/wot/graph`](modules/graph.md) or `WoT` from `@nostr-wot/wot` |
+| Build a signer, mobile wallet or extension | [`@nostr-wot/identity`](../packages/identity/README.md) | `SignerCore` from `@nostr-wot/identity/signing` |
+| Verify a post-quantum key attestation | [`@nostr-wot/pq`](../packages/pq/README.md) | `verifyAttestation` from `@nostr-wot/pq` |
 
-Use `@nostr-wot/identity` when you own the account lifecycle and must decide whether another caller can use a key. It supplies account parsing/derivation, vault operations, permissions and the request pipeline. You supply trusted caller identity, approval UI, persistent storage, unlock handling and transport adapters. A NIP-46 responder is transport, not an automatic permission grant.
+Install package names only. For example, `nostr-wot-sdk/react` is an import path inside `nostr-wot-sdk`. Declare every package your application imports and satisfy its peer dependencies, including `nostr-tools` where required. Use one compatible copy of React and the SDK across your app so providers and hooks share state.
 
-## Runtime boundaries
+## Advanced modules
 
-| Entry or feature | Runtime requirements |
+| Import | Reach for this when you need |
 | --- | --- |
-| Social fetchers and relay clients | Network access and compatible WebSocket transport; server runtimes may need an injected implementation. |
-| NIP-07 signer | Browser `window.nostr`; check availability before construction. |
-| React hooks and login UI | React; the UI also uses React DOM. Mount providers on the client. |
-| Local graph | Browser IndexedDB, origin-scoped storage and relay access. |
-| Oracle WoT queries | HTTP fetch access to the configured Oracle. |
-| Portable identity | Secure randomness, UTF-8 encoders, timers, AbortController and the documented base64 support for PQ operations; storage and host capabilities are injected. |
-| Passkey registration/assertion | A host WebAuthn/provider integration; record encryption alone does not perform user verification. |
-| HTTP auth | A server with the Web APIs required by its handlers and configured application secrets. Use `/client` in the client and `/next` for Next.js routing. |
+| [`nostr-wot-sdk/data`](modules/data.md) | Social fetchers, threads, engagement, NIP-65 discovery or the shared subscription coalescer |
+| [`nostr-wot-sdk/data/cache`](modules/data.md#swr-cache-layer) | Cached reads, browser persistence or keyed observables |
+| [`nostr-wot-sdk/relay`](modules/relay.md) | Relay URL validation, pool management, batching and statistics |
+| [`nostr-wot-sdk/relay/hub`](modules/relay.md#relayhub) | Identity-scoped subscriptions, cancellable queries and authentication policy |
+| [`nostr-wot-sdk/signers`](modules/signers.md) | Permission to sign through a browser extension, remote signer or iframe provider |
+| [`nostr-wot-sdk/blossom`](modules/blossom.md) | Signed uploads, encrypted attachments, mirrors and deletion |
+| [`nostr-wot-sdk/storage`](modules/storage.md) | A storage interface, namespaced access or an in-memory test store |
+| [`@nostr-wot/identity/accounts`](modules/accounts.md) | Account import, seed derivation and NIP-49 key encryption |
+| [`@nostr-wot/identity/vault`](modules/vault.md) | Scoped secret access, password vaults and [passkey recovery](passkey-recovery.md) |
+| [`@nostr-wot/identity/permissions`](modules/permissions.md) | Caller, method, kind and authentication destination rules |
+| [`@nostr-wot/identity/signing`](modules/signer-core.md) | A host approval pipeline or an in-process `PrivateKeySigner` |
+| [`@nostr-wot/identity/bunker`](modules/bunker.md) | A NIP-46 responder that delegates authorization to your handler |
 
-Use ESM for identity entry points. Read each package's export map for CommonJS support rather than assuming every subpath supports the same formats. Mobile polyfills must initialize before imports that need them.
+## Decide what can leave the device
 
-## Defaults that affect your integration
+- **Public data** — The client uses the relays you provide. Advanced social fetchers can discover additional public relays. Signing and publishing are separate calls. Check every publish result before reporting acceptance.
+- **Private messages** — NIP-17 sends only to the recipient’s advertised kind 10050 inbox. Handle missing inboxes explicitly. A sender copy needs its own routing. Use a signer with explicit hybrid support for post-quantum messages.
+- **Authentication** — UI sessions use ephemeral signer credentials by default. Supply protected storage to remember them. For server sessions, bind the signed event to the exact verification URL and implement consume-once challenge storage when required.
+- **Wallets** — Treat a Nostr Wallet Connect URI as a secret. If a payment outcome is unknown, reconcile with the wallet before retrying.
+- **Signer hosts** — Keep secret keys inside the trusted host. Supply trusted caller identity, permissions, approval UI, storage and unlock handling. NIP-46 transport alone grants no permission to sign.
 
-The UI defaults to plaintext localStorage for remembered signer state. Supply protected storage before retaining secrets in a production application. Password vault encryption does not turn an empty password into protection. The vault's scoped callbacks must not externalize results before authorization has completed.
+## Runtime and cleanup
 
-NIP-17 inbox relay selection protects recipient metadata. Follow the DM package's discovery and failure behavior instead of adding arbitrary fallback publish relays. NIP-04 remains a legacy compatibility option. Unsupported post-quantum signing/encryption must be reported as a failure, never silently converted to classical encryption.
+Use ESM imports. Browser signers require a compatible provider, relay clients need WebSockets and the graph can persist to IndexedDB where available. Initialize mobile polyfills before importing [identity modules](../packages/identity/README.md#runtime-requirements). Use the testing entry point for offline graphs and fake relays.
 
-The WoT package defaults to a public Oracle. A `null` distance means no route was found within the indexed graph and search depth; it is not proof that two accounts have no connection. An HTTP 404 is a server/route error. A local graph avoids that Oracle dependency but is scoped to the browser origin and only knows the events it has crawled.
-
-The auth package creates a server session; a client-side public key alone does not authenticate HTTP requests. Read its challenge, replay, cookie and JWT configuration before mounting endpoints. A NWC connection URI grants wallet capabilities and must be treated as a secret.
-
-## Share state and release resources
-
-Use `nostr-wot-sdk/data/react` as the common session context for login and capability hooks. Keep one owner for each shared pool. Close subscriptions when consumers unmount, close NIP-46 signers on teardown, and cancel abandoned pairing handles. A supplied pool remains caller-owned. Clear or partition account-specific state when switching users according to the relevant cache/session API.
-
-## Detailed references
-
-The maintained [SDK README](../packages/sdk/README.md) and [identity README](../packages/identity/README.md) link to detailed module guides, including retained API contracts, examples and errors. Capability guides are available for [DM](../packages/dm/README.md), [wallet](../packages/wallet/README.md), [auth](../packages/auth/README.md), [UI](../packages/ui/README.md), [WoT](../packages/wot/README.md) and [PQ](../packages/pq/README.md). The old package directories remain as compatibility wrappers and retain their module API reference during migration.
+Keep one client per application scope. Stop watchers when a view unmounts and call `client.close()` on teardown. The caller owns injected transports and signers. Cancel abandoned pairing handles, close remote signers and clear or partition account data on logout. In React, pass a stable client to `NostrProvider` and let its owner close it.

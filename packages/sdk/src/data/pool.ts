@@ -46,7 +46,7 @@ export function setDefaultRelays(relays: string[]): void {
 }
 
 export function getDefaultRelays(): string[] {
-  return _defaultRelays;
+  return [..._defaultRelays];
 }
 
 export function setProfileAggregators(relays: string[]): void {
@@ -54,7 +54,7 @@ export function setProfileAggregators(relays: string[]): void {
 }
 
 export function getProfileAggregators(): string[] {
-  return _profileAggregators;
+  return [..._profileAggregators];
 }
 
 export const DEFAULT_TIMEOUT_MS = 4000;
