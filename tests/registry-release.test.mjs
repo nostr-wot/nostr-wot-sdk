@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {checkPending,checkPublisher,publishedCommit,tagRef} from '../scripts/registry-release.mjs';
+import {checkPending,checkPublisher,publishedCommit,tagRef,waitForTarballs} from '../scripts/registry-release.mjs';
 
 const pkg = {name:'@nostr-wot/dm',version:'3.0.0'};
 const sha = 'a'.repeat(40);
@@ -49,4 +49,25 @@ test('never move a tag or substitute the current checkout for missing npm proven
   assert.equal(tagRef(pkg,sha),sha+':refs/tags/@nostr-wot/dm@3.0.0');
   assert.equal(tagRef(pkg,sha,sha),null);
   assert.throws(()=>tagRef(pkg,sha,'b'.repeat(40)),/Refusing/);
+});
+
+test('wait through a cached 404 without rechecking packages already available', async () => {
+  const tarball = 'https://registry.npmjs.org/@nostr-wot/dm/-/dm-3.0.0.tgz';
+  const other = 'https://registry.npmjs.org/nostr-wot-sdk/-/nostr-wot-sdk-4.0.2.tgz';
+  const calls = [];
+  const pauses = [];
+  await waitForTarballs([{pkg, tarball}, {pkg: {name:'nostr-wot-sdk',version:'4.0.2'}, tarball:other}],
+    async (url, options) => {
+      calls.push([url.href,options.method,options.redirect]);
+      return new Response(null, {status:url.href === other && pauses.length < 10 ? 404 : 200});
+    }, async ms => pauses.push(ms));
+  assert.deepEqual(pauses, Array(10).fill(30000));
+  assert.deepEqual(calls, [[tarball,'HEAD','error'], ...Array(11).fill([other,'HEAD','error'])]);
+});
+
+test('abort instead of tagging a missing or off-registry download', async () => {
+  const tarball = 'https://registry.npmjs.org/@nostr-wot/dm/-/dm-3.0.0.tgz';
+  const fail = async () => { throw new Error('offline'); };
+  await assert.rejects(waitForTarballs([{pkg,tarball}], fail, async () => {}), /still unavailable for @nostr-wot\/dm@3.0.0/);
+  await assert.rejects(waitForTarballs([{pkg,tarball:'https://example.org/pkg'}], fail), /Invalid npm download/);
 });

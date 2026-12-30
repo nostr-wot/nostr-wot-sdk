@@ -97,13 +97,44 @@ function publishTags(releases) {
   if (refs.length) git('push','--atomic','origin',...refs);
 }
 
+// npm can advertise a version before the tarball reaches its CDN. A cached
+// 404 can outlive the metadata delay by another five minutes. Probe the exact
+// install URLs without a cache buster so we see the same responses as npm.
+export async function waitForTarballs(releases, fetcher = fetch, pause = delay) {
+  const pending = new Map(releases.map(({pkg, tarball}) => {
+    const label = pkg.name + '@' + pkg.version;
+    const url = new URL(tarball);
+    assert(url.origin === registry && !url.username && !url.password, 'Invalid npm download for ' + label);
+    return [label, url];
+  }));
+  for (let attempt = 0; ; attempt++) {
+    await Promise.all([...pending].map(async ([label, url]) => {
+      try {
+        const response = await fetcher(url, {
+          method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(15000)
+        });
+        if (response.ok) pending.delete(label);
+      } catch {
+        // A transient CDN error must not trigger another publication.
+      }
+    }));
+    if (!pending.size) return;
+    const names = [...pending.keys()].join(', ');
+    if (attempt >= 16) throw new Error('npm download still unavailable for ' + names);
+    console.log('Waiting for npm downloads: ' + names);
+    await pause(30000);
+  }
+}
+
 async function verify(pushTags) {
   let releases;
   for (let attempt=1; ; attempt++) {
     try {
-      releases = await Promise.all(packages.map(async pkg => ({
-        pkg, sha:publishedCommit(pkg,await metadata(pkg.name))
-      })));
+      releases = await Promise.all(packages.map(async pkg => {
+        const data = await metadata(pkg.name);
+        const sha = publishedCommit(pkg, data);
+        return {pkg, sha, tarball: data.versions[pkg.version].dist.tarball};
+      }));
       break;
     } catch (error) {
       if (attempt>=21) throw error;
@@ -111,7 +142,8 @@ async function verify(pushTags) {
       await delay(20000);
     }
   }
-  // npm's install endpoint and full metadata can become current at different times.
+  await waitForTarballs(releases);
+  // A successful HEAD is only a readiness hint. The clean installs must pass.
   for (let attempt=1; ; attempt++) {
     try {
       execFileSync(process.execPath,['scripts/test-public-contracts.mjs','--registry'],{stdio:'inherit',timeout:180000});
