@@ -1,0 +1,32 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.nostr-wot/nostr-wot-sdk",
+  "title": "Nostr WoT SDK",
+  "description": "Search Nostr SDK recipes and query profiles and Web of Trust distances on a read-only demo graph.",
+  "repository": {
+    "url": "https://github.com/nostr-wot/nostr-wot-sdk",
+    "source": "github"
+  },
+  "websiteUrl": "https://nostrwot.com/docs/sdk",
+  "version": "4.0.2",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "nostr-wot-sdk",
+      "version": "4.0.2",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        },
+        {
+          "type": "positional",
+          "value": "--demo"
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 {
   "name": "nostr-wot-sdk",
-  "version": "4.0.1",
+  "version": "4.0.2",
+  "mcpName": "io.github.nostr-wot/nostr-wot-sdk",
   "description": "TypeScript client for Nostr profiles, feeds, relays and Web of Trust, with React hooks, a CLI and a read-only MCP server.",
   "author": "Leon Acosta <leon@nostr-wot.com>",
   "license": "GPL-3.0-only",

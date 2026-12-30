@@ -1,5 +1,9 @@
 # nostr-wot-sdk
 
+## 4.0.2
+
+Add the npm ownership metadata for the read-only MCP server and generate its registry manifest from the SDK version.
+
 ## 4.0.1
 
 The SDK bundles the trust implementation and local graph fixtures. A clean installation no longer requires a separate Web of Trust release.

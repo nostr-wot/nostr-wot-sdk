@@ -45,7 +45,7 @@ With the SDK installed locally, configure a stdio server. For a standalone integ
   "mcpServers": {
     "nostr-wot": {
       "command": "npx",
-      "args": ["-y", "nostr-wot-sdk@4.0.1", "mcp", "--demo"]
+      "args": ["-y", "nostr-wot-sdk@4.0.2", "mcp", "--demo"]
     }
   }
 }
