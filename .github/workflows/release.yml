@@ -18,6 +18,7 @@ permissions:
 jobs:
   release:
     name: Version and Publish
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -52,13 +53,7 @@ jobs:
         if: steps.changesets.outputs.present == 'true'
         run: |
           npm run version-packages
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: release [skip ci]"
-            git push origin HEAD:main
-          fi
+          npm run docs:generate
         env:
           # @changesets/changelog-github calls the GitHub API to attribute each
           # entry, and errors out without a token.
@@ -78,6 +73,10 @@ jobs:
 
       - name: check:dist passes on the build just made
         run: npm run check:dist
+
+      - name: Refresh the versioned export catalog
+        if: steps.changesets.outputs.present == 'true'
+        run: npm run docs:exports
 
       - name: Verify release
         run: npm run typecheck && npm run test:run
@@ -101,18 +100,36 @@ jobs:
             rm "$pkg/$tarball"
           done
 
-      # `changeset publish` skips anything already on npm at its current
-      # version, so re-running this is safe.
-      # Always runs. `changeset publish` skips any version already on npm, so this
-      # is idempotent — and gating it on changesets being present would mean a run
-      # that consumed them (or a re-run after one did) never publishes at all.
-      #
-      # `npm run release` is `node scripts/release-preflight.mjs && changeset publish`: it
-      # re-reads the dist/ this job built and verified rather than building again, so the
-      # bytes published are the bytes checked. It used to be `npm run build && changeset
-      # publish`, which rebuilt everything after the gate had passed.
+      # Check every pending package before consuming changesets or uploading
+      # anything. A failed exchange leaves the complete batch available to retry.
+      - name: Check trusted publishers for pending packages
+        run: node scripts/registry-release.mjs preflight
+
+      - name: Commit the verified release on current main
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)" || {
+            echo "main changed. Dispatch Release on current main." >&2
+            exit 1
+          }
+          if [[ "${{ steps.changesets.outputs.present }}" == "true" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add -u
+            git add docs/generated
+            if ! git diff --cached --quiet; then
+              git commit -m "chore: release [skip ci]"
+              git push origin HEAD:main
+            fi
+          fi
+
+      # Changesets skips published versions, including on a retry with no
+      # changesets left. Derive the final tags from npm after clean installs.
       - name: Publish to npm
-        run: npm run release
+        run: npm run release -- --no-git-tag
         env:
-          # npm exchanges the GitHub Actions OIDC identity for publish access.
           NPM_CONFIG_PROVENANCE: "true"
+
+      - name: Verify public installs and push matching package tags
+        run: node scripts/registry-release.mjs verify --push-tags
