@@ -9,13 +9,13 @@ import {workspaces} from './build-packages.mjs';
 const cwd = mkdtempSync(join(tmpdir(),'nostr-wot-minimal-'));
 try {
   const dependencies = {};
-  for (const {name,dir} of workspaces().filter(pkg => ['nostr-wot-sdk','@nostr-wot/wot'].includes(pkg.name))) {
+  for (const {name,dir} of workspaces().filter(pkg => pkg.name === 'nostr-wot-sdk')) {
     const [{filename}] = JSON.parse(execFileSync('npm',['pack','--json','--pack-destination',cwd],{cwd:dir,encoding:'utf8'}));
     dependencies[name] = 'file:' + join(cwd,filename);
   }
   writeFileSync(join(cwd,'package.json'),JSON.stringify({private:true,type:'module',dependencies}));
   execFileSync('npm',['install','--ignore-scripts','--strict-peer-deps','--omit=optional','--no-audit','--no-fund'],{cwd,stdio:'inherit'});
-  for (const name of ['react','react-dom','@modelcontextprotocol/sdk','@nostr-wot/pq','@nostr-wot/identity','@nostr-wot/ui','@nostr-wot/dm','@nostr-wot/wallet','@nostr-wot/auth']) {
+  for (const name of ['react','react-dom','@nostr-wot/wot','@modelcontextprotocol/sdk','@nostr-wot/pq','@nostr-wot/identity','@nostr-wot/ui','@nostr-wot/dm','@nostr-wot/wallet','@nostr-wot/auth']) {
     assert(!existsSync(join(cwd,'node_modules',name)),name);
   }
   const demo = execFileSync(join(cwd,'node_modules/.bin/nostr-wot'),['demo','--json'],{cwd,encoding:'utf8'});

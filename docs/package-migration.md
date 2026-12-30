@@ -93,7 +93,7 @@ npm install nostr-wot-sdk@^4 nostr-tools react
 npm uninstall @nostr-wot/data @nostr-wot/signers
 ```
 
-Add compatible capability packages only where imported. The matching lines are `@nostr-wot/wot@^4`, `@nostr-wot/identity@^2`, `@nostr-wot/dm@^3`, `@nostr-wot/ui@^3`, `@nostr-wot/wallet@^3`, `@nostr-wot/auth@^6` and `@nostr-wot/pq@^1.0.1`. The UI also requires `react-dom`. Remove old direct dependencies after migrating application code, tests and tooling. Update the lockfile and check a clean install.
+Add compatible capability packages only where imported. The matching lines are `@nostr-wot/wot@^4`, `@nostr-wot/identity@^2`, `@nostr-wot/dm@^3`, `@nostr-wot/ui@^3`, `@nostr-wot/wallet@^3`, `@nostr-wot/auth@^6` and `@nostr-wot/pq@^1.0.0`. The UI also requires `react-dom`. Remove old direct dependencies after migrating application code, tests and tooling. Update the lockfile and check a clean install.
 
 Verify these behaviors in the features you use.
 
