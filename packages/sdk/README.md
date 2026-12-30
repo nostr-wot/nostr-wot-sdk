@@ -49,6 +49,10 @@ Use one client per application or request scope. Supply relay URLs explicitly fo
 
 Use `nostr-wot-sdk/react` in React clients. Install `@nostr-wot/dm` for messaging, `@nostr-wot/wallet` for payments, `@nostr-wot/auth` for HTTP sessions and `@nostr-wot/ui` for login controls. Signer hosts use `@nostr-wot/identity` for account and approval management. Advanced post-quantum support lives in `@nostr-wot/pq`.
 
+## CLI and read-only MCP server
+
+Run `npx -y nostr-wot-sdk@4.0.0 demo --json` for a two-hop result. Search the installed recipes with `npx nostr-wot docs search profile --json`. Launch the stdio MCP server with `npx nostr-wot mcp --demo`. [Configure the four tools](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/agents.md#read-only-mcp-server).
+
 ## Resources
 
 - [Documentation](https://nostrwot.com/docs/sdk)

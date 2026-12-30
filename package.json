@@ -45,18 +45,20 @@
     "version-packages": "changeset version && npm install --package-lock-only",
     "release": "node scripts/release-preflight.mjs && changeset publish",
     "test:layout": "node --test tests/package-layout.test.mjs",
-    "test:packed": "node scripts/test-packed-packages.mjs && node scripts/test-public-contracts.mjs && npm run docs:check && npm run example:build && npm run example:test",
+    "test:packed": "node scripts/test-packed-packages.mjs && node scripts/test-public-contracts.mjs && npm run docs:check && npm run example:build && npm run example:test && npm run test:cli",
     "deprecate:compat": "node scripts/deprecate-compat.mjs",
     "example:build": "node examples/trust-feed/build.mjs",
     "example:test": "node --experimental-strip-types --test examples/trust-feed/model.test.ts",
     "example:browser": "node --test examples/trust-feed/browser.test.mjs",
     "docs:generate": "node scripts/sdk-docs.mjs",
     "docs:check": "node scripts/sdk-docs.mjs --check",
-    "docs:exports": "node scripts/test-public-contracts.mjs --update"
+    "docs:exports": "node scripts/test-public-contracts.mjs --update",
+    "test:cli": "node --test tests/cli.test.mjs"
   },
   "devDependencies": {
     "@changesets/changelog-github": "0.6.0",
     "@changesets/cli": "2.31.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@types/node": "^20.10.0",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.3.7",

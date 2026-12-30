@@ -21,3 +21,36 @@ Use a separate client per request or account. Supply read destinations explicitl
 Keep keys with the signer. Do not ask for secrets in chat or logs. Request separate authorization before signing, publishing, sending a private message or paying. A draft is safe to preview. Route each message only to its intended inbox. A relay acknowledgement does not prove receipt.
 
 Call the subscription stop function when the view unmounts. Close the client when its owner finishes, and release caller-owned transports separately. See [the complete feed](../examples/trust-feed) for a working application.
+
+## Command line
+
+Use Node 24. The binary ships with the SDK. After installing it in a project, run `npx nostr-wot --help`. The equivalent one-off commands below select the SDK by package name.
+
+```sh
+npx -y nostr-wot-sdk@4 demo --json
+npx -y nostr-wot-sdk@4 docs search "follow distance" --json
+npx -y nostr-wot-sdk@4 trust distance --from "$ALICE" --to "$BOB" --oracle "$ORACLE" --json
+npx -y nostr-wot-sdk@4 trust batch --from "$ALICE" --targets "$BOB,$CAROL,$BOB" --oracle "$ORACLE" --json
+npx -y nostr-wot-sdk@4 profiles get --pubkey "$BOB" --relay "$RELAY" --json
+```
+
+Set the names above to public keys (hex or npub), an HTTPS Oracle and a WSS relay chosen by the user. Use `--max-hops` from 1 to 5. Batch queries accept 1 to 100 keys and preserve order and duplicates in `results`. Errors such as missing arguments go to stderr with a nonzero exit code. A completed query can still have status `unavailable`. Inspect each result before acting on it.
+
+## Read-only MCP server
+
+With the SDK installed locally, configure a stdio server. For a standalone integration using npm, use the following development profile. Pin the exact version for reproducible installs.
+
+```json
+{
+  "mcpServers": {
+    "nostr-wot": {
+      "command": "npx",
+      "args": ["-y", "nostr-wot-sdk@4.0.0", "mcp", "--demo"]
+    }
+  }
+}
+```
+
+The server accepts `docs.search` with a query, `trust.distance` with from and to, `trust.batch` with from and targets, and `profiles.get` with pubkey. The trust tools accept optional maxHops. In demo mode, Alice, Bob and Carol are 64 repetitions of a, b and c respectively. Bob has a synthetic profile. Try asking for Alice’s distance to Carol at two hops. Read the result in structuredContent.
+
+Remove `--demo` for local documentation search only. The host can enable real reads by adding `--oracle` and its HTTPS URL or `--relay` and its WSS URL as separate arguments. Tool arguments cannot choose network destinations. The server accepts up to eight concurrent calls and 64 KiB per request. It has no signing, publishing, messaging or payment tools.
