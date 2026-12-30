@@ -10,6 +10,7 @@ export {
   type TrustBatchState,
 } from './queries';
 export {
+  NostrSessionProvider, type NostrSessionProviderProps,
   useSession, useLogin, useLogout, useSigner, usePubkey, useKEKSigner,
   type SessionSigner, type SessionState, type KEKSigner,
-} from '../data/react/session-context';
+} from './session-context';

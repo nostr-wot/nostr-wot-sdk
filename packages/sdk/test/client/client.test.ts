@@ -63,3 +63,25 @@ describe('application clients', () => {
     client.close();
   });
 });
+
+it('scopes wallet event subscriptions to one client and snapshots their filters', () => {
+  const wallet = fake('wallet');
+  const filter = {kinds:[9735], '#p':['a'.repeat(64)]};
+  const stop = wallet.client.events.watch(filter, vi.fn());
+  filter.kinds[0] = 0;
+  expect(wallet.subscribe.mock.calls[0][0]).toMatchObject({relays:['wss://wallet.example/'], filters:[{kinds:[9735]}]});
+  wallet.client.close();
+  stop();
+  expect(wallet.release).toHaveBeenCalledOnce();
+});
+
+it('treats null kind-0 JSON as an empty profile', async () => {
+  const account = fake('one');
+  const pubkey = 'a'.repeat(64);
+  account.query.mockResolvedValueOnce({
+    events: [{ id:'id', pubkey, kind:0, created_at:1, content:'null', sig:'', tags:[] }],
+    fromCache:false, complete:true, perRelay:{},
+  });
+  expect(await account.client.profiles.get(pubkey)).toMatchObject({pubkey,name:null});
+  account.client.close();
+});

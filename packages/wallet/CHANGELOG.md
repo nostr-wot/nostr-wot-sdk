@@ -1,5 +1,9 @@
 # @nostr-wot/wallet
 
+## 3.0.0
+
+Zap receipt notifications now subscribe on the provider client and stop with it. Use the caller-owned NWC transport when sharing connections.
+
 ## 2.0.1
 
 ### Patch Changes

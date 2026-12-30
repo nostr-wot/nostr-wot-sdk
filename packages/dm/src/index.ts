@@ -33,13 +33,13 @@ import type { NostrSigner } from "nostr-wot-sdk/signers";
  *
  * This package touches no post-quantum key material and does not depend on
  * `@nostr-wot/pq` — it only ever passes an `opts` bag through to
- * `signer.nip44Encrypt`/`signer.nip44Decrypt`. The signer (`@nostr-wot/signers`)
+ * `signer.nip44Encrypt`/`signer.nip44Decrypt`. The signer (`nostr-wot-sdk/signers`)
  * is the layer that owns key material, so it's the layer that owns post-quantum
  * sealing: `PrivateKeySigner` performs the hybrid encryption/decryption directly,
  * and `Nip07Signer` forwards the request to the browser extension
  * (`window.nostr.nip44.encrypt(pubkey, plaintext, { scheme: 'pq', recipientKemKey })`),
- * which is what makes this work for extension- and bunker-held keys, not only
- * keys held directly in process memory.
+ * which requires an extension that explicitly implements the scheme. NIP-46
+ * clients reject hybrid sealing.
  */
 
 export const KIND_NIP04_DM = 4;
@@ -53,11 +53,14 @@ export async function encryptNip04(
   signer: NostrSigner,
   recipientPubkey: string,
   plaintext: string,
+  signal?: AbortSignal,
 ): Promise<Event> {
+  signal?.throwIfAborted();
   if (!signer.nip04Encrypt) {
     throw new Error("Signer does not support NIP-04 encryption");
   }
   const ciphertext = await signer.nip04Encrypt(recipientPubkey, plaintext);
+  signal?.throwIfAborted();
   const template: EventTemplate = {
     kind: KIND_NIP04_DM,
     created_at: Math.floor(Date.now() / 1000),
@@ -70,11 +73,14 @@ export async function encryptNip04(
 export async function decryptNip04(
   signer: NostrSigner,
   event: Event,
+  signal?: AbortSignal,
 ): Promise<string> {
+  signal?.throwIfAborted();
   if (!signer.nip04Decrypt) {
     throw new Error("Signer does not support NIP-04 decryption");
   }
   const myPk = await signer.getPublicKey();
+  signal?.throwIfAborted();
   // If we sent it, the counterparty is the `p` tag. If we received it,
   // the counterparty is the event author.
   const counterparty =
@@ -136,6 +142,7 @@ export interface SealAndGiftWrapOptions {
    * silently sealing with plain NIP-44.
    */
   pq?: PqSealOptions;
+  signal?: AbortSignal;
 }
 
 /**
@@ -156,6 +163,7 @@ export async function sealAndGiftWrap(
   message: UnsignedEvent,
   options: SealAndGiftWrapOptions = {},
 ): Promise<Event> {
+  options.signal?.throwIfAborted();
   if (!signer.nip44Encrypt) {
     throw new Error("Signer does not support NIP-44 encryption (needed for NIP-17)");
   }
@@ -171,6 +179,7 @@ export async function sealAndGiftWrap(
     JSON.stringify(innerWithId),
     options.pq,
   );
+  options.signal?.throwIfAborted();
   const sealTemplate: EventTemplate = {
     kind: KIND_SEALED,
     created_at: randomTimestampInPast(),
@@ -178,6 +187,7 @@ export async function sealAndGiftWrap(
     content: sealedContent,
   };
   const seal = await signer.signEvent(sealTemplate);
+  options.signal?.throwIfAborted();
 
   // Gift wrap: kind 1059, ephemeral key signs, NIP-44 to recipient
   const ephSk = generateSecretKey();
@@ -214,7 +224,9 @@ export async function sealAndGiftWrap(
 export async function unwrapGiftWrap(
   signer: NostrSigner,
   giftWrap: Event,
+  signal?: AbortSignal,
 ): Promise<{ message: UnsignedEvent & { id: string }; senderPubkey: string }> {
+  signal?.throwIfAborted();
   if (!signer.nip44Decrypt) {
     throw new Error("Signer does not support NIP-44 decryption (needed for NIP-17)");
   }
@@ -223,6 +235,7 @@ export async function unwrapGiftWrap(
   }
   // Decrypt the wrap (ephemeral pubkey is giftWrap.pubkey)
   const wrapPlaintext = await signer.nip44Decrypt(giftWrap.pubkey, giftWrap.content);
+  signal?.throwIfAborted();
   const seal = JSON.parse(wrapPlaintext) as Event;
   if (seal.kind !== KIND_SEALED) {
     throw new Error(`Expected sealed kind ${KIND_SEALED}, got ${seal.kind}`);
@@ -237,6 +250,7 @@ export async function unwrapGiftWrap(
   // Decrypt the seal (sender is seal.pubkey). Auto-routes to post-quantum
   // decryption inside the signer when the content is a post-quantum envelope.
   const sealPlaintext = await signer.nip44Decrypt(seal.pubkey, seal.content);
+  signal?.throwIfAborted();
   const message = JSON.parse(sealPlaintext) as UnsignedEvent & { id: string };
   // The rumor is unsigned, so its `pubkey` is only a claim — the seal's signature is
   // the only authenticated statement of authorship. A rumor claiming a different author

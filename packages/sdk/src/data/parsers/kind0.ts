@@ -19,7 +19,10 @@ const str = (v: unknown): string | null =>
 export function parseKind0(event: Event): ProfileEntry {
   let parsed: Record<string, unknown> = {};
   try {
-    parsed = JSON.parse(event.content) as Record<string, unknown>;
+    const payload: unknown = JSON.parse(event.content);
+    if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+      parsed = payload as Record<string, unknown>;
+    }
   } catch {
     parsed = {};
   }

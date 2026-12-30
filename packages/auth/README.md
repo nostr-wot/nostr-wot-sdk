@@ -1,6 +1,8 @@
 # @nostr-wot/auth
 
-Drop-in Nostr authentication for HTTP servers. Stateless HMAC challenge → NIP-98 (kind 27235) signed-event verify → JWT. Mount four route handlers, get login.
+[Online documentation](https://nostrwot.com/docs/sdk/auth) · [Package guide](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/package-guide.md) · [Migrate to v4](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/package-migration.md)
+
+Verify control of a Nostr public key on an HTTP server. Issue a challenge, validate a signed kind 27235 event and return a JWT through four Web API route handlers.
 
 | Entry | What's in it |
 |---|---|
@@ -10,17 +12,19 @@ Drop-in Nostr authentication for HTTP servers. Stateless HMAC challenge → NIP-
 
 ## Why
 
-You don't want email + password on a Nostr app. NIP-98 lets clients prove ownership of a pubkey by signing a server-issued challenge. This package implements the server side: issue, verify, JWT. Stateless by default — no DB, no Redis, no per-instance memory.
+A browser session tells the UI which signer is active. A server can verify a signed challenge before allowing account access. The default service keeps no challenge database. If each challenge must be usable only once, add a shared consume-once store as described below.
 
 ## Install
 
 ```bash
-npm i @nostr-wot/auth nostr-tools
+npm install @nostr-wot/auth nostr-wot-sdk nostr-tools
 ```
 
 ## Quick start (Next.js App Router)
 
 ### 1. Create the service
+
+Use a server-only secret and replace the example host on both sides. The signed `u` tag must match `expectedVerifyUrl` exactly, including protocol, path and any trailing slash.
 
 ```ts
 // lib/auth.ts
@@ -33,12 +37,6 @@ export const auth = createAuthService({
   jwtTtlSec: 60 * 60 * 24 * 7,               // 1 week
   jwtIssuer: "https://myapp.com",
   expectedVerifyUrl: "https://myapp.com/api/auth/verify",
-  // Optional: hook into a successful verify to add custom claims or
-  // create/lookup a user row in your DB.
-  async onVerify({ pubkey }) {
-    const user = await db.user.upsert(pubkey);
-    return { uid: user.id, role: user.role };
-  },
 });
 
 export const handlers = createNextHandlers(auth, {
@@ -82,17 +80,13 @@ That's it. Four files. `<5min` of work.
 import { loginWithSigner, fetchMe, logout } from "@nostr-wot/auth/client";
 import { Nip07Signer } from "nostr-wot-sdk/signers";
 
-const signer = new Nip07Signer();
-const { jwt, pubkey } = await loginWithSigner({
-  baseUrl: "/api/auth",
-  signer,
-});
-// Cookie is now set; subsequent fetches with `credentials: 'include'` work.
+const baseUrl = "https://myapp.com/api/auth";
+const { pubkey } = await loginWithSigner({ baseUrl, signer: new Nip07Signer() });
+const me = await fetchMe<{ pubkey: string }>({ baseUrl });
+if (me?.pubkey !== pubkey) throw new Error("Server session unavailable");
 
-const me = await fetchMe({ baseUrl: "/api/auth" });
-// → { pubkey, uid, role, iat, exp, ... }
-
-await logout({ baseUrl: "/api/auth" });
+// At sign-out
+await logout({ baseUrl });
 ```
 
 ## How it works
@@ -101,7 +95,7 @@ await logout({ baseUrl: "/api/auth" });
 2. **Verify** — client signs a kind-27235 (NIP-98) event with `["challenge", "<the-string>"]`, `["u", "<verify-url>"]`, `["method", "POST"]`. Server verifies the signature with `nostr-tools`, recomputes the HMAC, checks the timestamp against the TTL, validates `u`/`method` if configured, then issues a JWT.
 3. **JWT** — HS256-signed via [`jose`](https://github.com/panva/jose), claims include `pubkey` (subject) + anything `onVerify` returns. Optionally set as an `HttpOnly` cookie.
 4. **`/me`** — reads the JWT off `Authorization: Bearer …` or the cookie, returns the payload.
-5. **`/logout`** — clears the cookie. Pure header op.
+5. **`/logout`** — clears the cookie. A JWT already issued can still be valid until expiration.
 
 The kind-27235 standard is **NIP-98** (HTTP Auth). This package extends it with a `challenge` tag for replay-resistance.
 
@@ -112,14 +106,15 @@ The kind-27235 standard is **NIP-98** (HTTP Auth). This package extends it with 
 - **Skew tolerance.** `created_at` on the signed event is checked within ±60s by default — tunable via `skewSec`. Tighten in lockstep with your server's clock guarantees.
 - **`expectedVerifyUrl`.** Strongly recommended in production. Without it, a client could reuse a verify event signed for a *different* origin (e.g. an attacker's site).
 - **Cookie flags.** Defaults: `HttpOnly`, `SameSite=Lax`, `Path=/`. `Secure` toggles on automatically when `SameSite=None`. For cross-subdomain flows, set `cookieAttrs.domain`.
-- **Replay protection.** The default flow is single-use *in practice* — the challenge string is freshly generated per call and the kind-27235 event includes a unique `created_at`. For strict no-replay guarantees (e.g. seeding the JWT from a queue worker), wire a per-challenge consume-once store via a wrapper around `verifyChallenge`.
+- **Replay protection.** The stateless verifier can accept the same signed event more than once while it remains valid. For single use, atomically claim the verified challenge in a shared store inside `onVerify` before any side effects or token issuance. Keep it claimed through expiration and throw on duplicate claims or store failures.
 
 ## Custom claims via `onVerify`
 
 ```ts
 createAuthService({
   secret: process.env.NOSTR_AUTH_SECRET!,
-  async onVerify({ pubkey, event }) {
+  expectedVerifyUrl: "https://myapp.com/api/auth/verify",
+  async onVerify({ pubkey }) {
     const user = await db.users.findUnique({ where: { pubkey } });
     if (!user || user.banned) throw new Error("forbidden");
     return {
@@ -131,20 +126,21 @@ createAuthService({
 });
 ```
 
-The returned object is merged into the JWT payload. Throwing aborts the login (returns 401 with `reason: "hook_rejected"`).
+The returned object is merged into the JWT payload. Throwing aborts the login (returns 401 with `error: "hook_rejected"`).
 
 ## Reading the JWT in server code
 
 For RSC or server actions:
 
-```ts
+```tsx
 // app/dashboard/page.tsx (server component)
 import { handlers } from "@/lib/auth";
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 
 export default async function Dashboard() {
   const headerList = await headers();
-  const req = new Request("http://x", { headers: headerList });
+  const req = new Request("https://myapp.com/dashboard", { headers: new Headers(headerList) });
   const payload = await handlers.readJwt(req);
   if (!payload) redirect("/login");
   return <h1>Welcome {payload.pubkey}</h1>;
@@ -155,13 +151,12 @@ For middleware:
 
 ```ts
 // middleware.ts
-import { auth } from "@/lib/auth";
+import { handlers } from "@/lib/auth";
 import { NextResponse } from "next/server";
 
 export async function middleware(req: Request) {
-  const cookie = req.headers.get("cookie")?.match(/nw_auth=([^;]+)/)?.[1];
-  const payload = cookie ? await auth.verifyJwt(decodeURIComponent(cookie)) : null;
-  if (!payload) return NextResponse.redirect("/login");
+  const payload = await handlers.readJwt(req);
+  if (!payload) return NextResponse.redirect(new URL("/login", req.url));
 }
 ```
 
@@ -198,7 +193,8 @@ const verifyResult = await verifyAuthEvent(signedEvent, {
   expectedMethod: "POST",
 });
 
-const jwt = await signAuthJwt({ pubkey, role: "admin" }, { secret });
+if (!verifyResult.ok) throw new Error("Authentication failed");
+const jwt = await signAuthJwt({ pubkey: verifyResult.pubkey }, { secret });
 const payload = await verifyAuthJwt(jwt, { secret });
 ```
 

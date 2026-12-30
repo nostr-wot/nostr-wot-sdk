@@ -1,6 +1,10 @@
 # @nostr-wot/wot
 
+[Online documentation](https://nostrwot.com/docs/sdk/wot) · [Package guide](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/package-guide.md) · [Migrate to v4](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/package-migration.md)
+
 Web-of-Trust distance queries for Nostr. Query the public kind-3 follow graph through an Oracle HTTP API with `WoT`, or build and query a local graph with `WotGraph`. React hooks are separate entry points.
+
+The graph works independently of `nostr-wot-sdk`. If your application already uses [`createClient`](https://nostrwot.com/docs/sdk/core/setup), configure its `trust` option with an Oracle URL or a rooted local graph. The standalone `WoT` class below has its own defaults.
 
 ## Which Oracle
 
@@ -15,7 +19,7 @@ The [Oracle API](https://github.com/nostr-wot/nostr-wot-oracle/blob/main/docs/AP
 ## Install
 
 ```bash
-npm i @nostr-wot/wot nostr-tools
+npm install @nostr-wot/wot nostr-tools
 ```
 
 ## Entry points
@@ -24,7 +28,7 @@ npm i @nostr-wot/wot nostr-tools
 |---|---|---|
 | `@nostr-wot/wot` | `WoT` class — vanilla JS API | none beyond peers |
 | `@nostr-wot/wot/react` | `<WoTProvider>`, `useWoTInstance`, `useWoT`, `useIsInWoT`, `useBatchWoT` | + `react` (peer) |
-| `@nostr-wot/wot/graph` | `WotGraph`: crawl follows, persist to IndexedDB, compute local distances and scores | + `nostr-wot-sdk` (optional peer required for graph imports) |
+| `@nostr-wot/wot/graph` | `WotGraph`: crawl follows, persist to IndexedDB, compute local distances and scores | `nostr-tools` and a relay transport for crawls |
 | `@nostr-wot/wot/graph/react` | `WotGraphProvider`, `useDistance`, `useCrawl` and graph hooks | + `react` (peer) |
 
 ## Quick start
@@ -96,14 +100,14 @@ function Feed({ authors }: { authors: string[] }) {
 ## Local graph
 
 ```bash
-npm install @nostr-wot/wot nostr-wot-sdk nostr-tools
+npm install @nostr-wot/wot nostr-tools
 ```
 
 ```ts
 import { WotGraph } from "@nostr-wot/wot/graph";
 
 export async function localDistance(myPubkey: string, targetPubkey: string) {
-  const graph = new WotGraph({ namespace: "myapp", relays: ["wss://relay.damus.io"] });
+  const graph = new WotGraph({ namespace: "myapp:" + myPubkey, relays: ["wss://relay.damus.io"] });
   try {
     await graph.load();
     await graph.crawl(myPubkey, { maxHops: 2 });
@@ -114,7 +118,7 @@ export async function localDistance(myPubkey: string, targetPubkey: string) {
 }
 ```
 
-`load()` reads the saved graph. Only the explicit crawl contacts relays. Graphs are origin-scoped in IndexedDB or held in memory where IndexedDB is unavailable. A crawl can be partial. See the [local graph guide](https://nostrwot.com/docs/sdk/wot/local-graph) for integration details.
+`load()` reads the saved graph. Only the explicit crawl contacts relays. Graphs are origin-scoped in IndexedDB or held in memory where IndexedDB is unavailable. A crawl can be partial. See the [local graph guide](https://nostrwot.com/docs/sdk/wot/local-graph) and [complete graph API](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/modules/graph.md) for integration details.
 
 ## License
 

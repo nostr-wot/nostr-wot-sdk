@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { nip19 } from "nostr-tools";
-import { PrivateKeySigner, type NostrSigner } from "nostr-wot-sdk/signers";
+import type { NostrSigner } from "nostr-wot-sdk/signers";
 import { noSignerStorage, SIGNER_STORAGE_KEY_NSEC } from "../../signer-storage";
 import { useSignerStorage } from "../../signer-storage-context";
 
@@ -55,6 +55,7 @@ export function ImportMethod({
       } else {
         throw new Error("Paste an nsec1… or a 64-char hex private key.");
       }
+      const { PrivateKeySigner } = await import("@nostr-wot/identity/signing");
       const signer = new PrivateKeySigner(secretKey);
       if (canRemember && remember) {
         try {

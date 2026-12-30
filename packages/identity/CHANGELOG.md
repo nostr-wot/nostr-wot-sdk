@@ -1,5 +1,9 @@
 # @nostr-wot/identity
 
+## 2.0.0
+
+Import PrivateKeySigner from @nostr-wot/identity/signing. The signer host now owns local keys, approval policy and signing. Application clients can request signatures without importing key custody code.
+
 ## 1.2.0
 
 ### Minor Changes

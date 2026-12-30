@@ -39,12 +39,11 @@ const SHARED = [
   'packages/identity/src/permissions',
   'packages/identity/src/signing',
 ] as const;
-const WRAPPERS = ['storage', 'vault', 'accounts', 'permissions', 'signer-core'];
 const MIXED = ['sdk', 'identity'];
-const PLATFORM_BOUND = ['auth', 'blossom', 'bunker', 'data', 'dm', 'graph', 'pq', 'relay', 'signers', 'ui', 'wallet', 'wot'];
+const PLATFORM_BOUND = ['auth','dm','pq','ui','wallet','wot'];
 const PLATFORM_MODULES: Record<string, string[]> = {
   identity: ['bunker'],
-  sdk: ['client', 'testing', 'auth', 'blossom', 'data', 'dm', 'graph', 'react', 'relay', 'signers', 'ui', 'wallet'],
+  sdk: ['cli', 'client', 'testing', 'blossom', 'data', 'react', 'relay', 'signers'],
 };
 
 const FORBIDDEN: ReadonlyArray<{ pattern: RegExp; why: string }> = [
@@ -166,7 +165,7 @@ function workspaceNames(): string[] {
 
 describe('the package list', () => {
   test('every workspace is explicitly classified once', () => {
-    const classified = [...WRAPPERS, ...MIXED, ...PLATFORM_BOUND];
+    const classified = [...MIXED, ...PLATFORM_BOUND];
     expect(new Set(classified).size).toBe(classified.length);
     expect([...classified].sort()).toEqual(workspaceNames());
   });

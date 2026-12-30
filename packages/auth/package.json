@@ -78,13 +78,7 @@
     "jose": "^5.9.6"
   },
   "peerDependencies": {
-    "nostr-tools": "^2.24.1",
-    "nostr-wot-sdk": "^4.0.0"
-  },
-  "peerDependenciesMeta": {
-    "nostr-wot-sdk": {
-      "optional": true
-    }
+    "nostr-tools": "^2.24.1"
   },
   "sideEffects": false,
   "devDependencies": {

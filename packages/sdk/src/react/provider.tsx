@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import type { NostrClient } from '../client';
-import { NostrSessionProvider, type NostrSessionProviderProps } from '../data/react/session-context';
+import { NostrSessionProvider, type NostrSessionProviderProps } from './session-context';
 
 const ClientContext = createContext<NostrClient | null>(null);
 

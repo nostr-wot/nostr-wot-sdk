@@ -7,7 +7,7 @@ import {
   nip44,
   type Event,
 } from "nostr-tools";
-import { PrivateKeySigner } from "nostr-wot-sdk/signers";
+import { PrivateKeySigner } from "@nostr-wot/identity/signing";
 import {
   buildChatMessage,
   sealAndGiftWrap,

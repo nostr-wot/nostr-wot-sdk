@@ -1,5 +1,9 @@
 # nostr-wot-sdk
 
+## 4.0.0
+
+Start with createClient for profiles, notes, follows, scoped subscriptions and Web of Trust. Trust queries distinguish unreachable paths from service failures. React hooks share a provider with login and wallet features. Includes offline test fixtures, the nostr-wot command and a read-only MCP server. Import feature packages directly. See the [migration guide](../../docs/package-migration.md) for removed subpaths.
+
 ## 3.0.2
 
 ### Patch Changes

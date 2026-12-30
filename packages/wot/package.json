@@ -86,14 +86,10 @@
   },
   "peerDependencies": {
     "react": ">=16.8.0",
-    "nostr-tools": "^2.24.1",
-    "nostr-wot-sdk": "^4.0.0"
+    "nostr-tools": "^2.24.1"
   },
   "peerDependenciesMeta": {
     "react": {
-      "optional": true
-    },
-    "nostr-wot-sdk": {
       "optional": true
     }
   },

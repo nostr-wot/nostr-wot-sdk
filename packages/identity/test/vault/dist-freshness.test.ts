@@ -46,7 +46,7 @@ const SCRIPT = join(ROOT, 'scripts', 'dist-stamp.mjs');
  * one implementation: the bunker's second copy of this machinery is gone, so the packages that
  * could not detect a tampered `dist/` now can.
  */
-const WIRED = ['storage', 'permissions', 'accounts', 'vault', 'data', 'relay', 'signers', 'bunker', 'blossom', 'dm', 'wallet', 'wot', 'graph', 'ui', 'auth', 'sdk', 'pq', 'signer-core', 'identity'] as const;
+const WIRED = ['auth', 'dm', 'identity', 'pq', 'sdk', 'ui', 'wallet', 'wot'] as const;
 
 /** The stamp a build left in a dist directory. */
 const readStamp = (dir: string) => JSON.parse(readFileSync(join(dir, STAMP), 'utf8')) as { inputs: string; outputs: string; tools: string };
@@ -255,7 +255,7 @@ describe('every package with a check is wired to the one implementation', () => 
   test.each(WIRED)('%s stamps after tsup exits and checks with the shared script', (name) => {
     const dir = join(ROOT, 'packages', name);
     const scripts = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).scripts as Record<string, string>;
-    const build = name === 'ui' ? 'tsup && cp src/styles.css dist/styles.css' : 'tsup';
+    const build = name === 'ui' ? 'tsup && cp src/styles.css dist/styles.css' : name === 'sdk' ? 'tsup && node finish-build.mjs' : 'tsup';
     expect(scripts['build']).toBe(`${build} && node ../../scripts/dist-stamp.mjs stamp`);
     expect(scripts['check:dist']).toBe('node ../../scripts/dist-stamp.mjs check');
     // Not from tsup's onSuccess, which runs concurrently with the declaration worker: the
@@ -300,7 +300,7 @@ describe('every package with a check is wired to the one implementation', () => 
 
   test('the root check runs every workspace that has one', () => {
     const scripts = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts as Record<string, string>;
-    expect(scripts['check:dist']).toBe('npm run check:dist -ws --if-present');
+    expect(scripts['check:dist']).toBe('npm run check:dist --workspaces --if-present');
   });
 
   test('the inputs are what a build reads', () => {

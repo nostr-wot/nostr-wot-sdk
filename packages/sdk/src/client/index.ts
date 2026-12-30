@@ -40,6 +40,7 @@ export interface NostrClient {
   };
   readonly follows: { list(pubkey: string, options?: ReadOptions): Promise<string[]> };
   readonly events: {
+    watch(filter: Filter, onEvent: (event: Event) => void, options?: ReadOptions): () => void;
     sign(template: EventTemplate, signer?: NostrSigner): Promise<Event>;
     publish(event: Event): Promise<readonly PublishResult[]>;
   };
@@ -154,6 +155,9 @@ export function createClient(options: ClientOptions = {}): NostrClient {
       },
     },
     events: {
+      watch(filter, onEvent, options) {
+        return watch(structuredClone(filter), onEvent, options?.signal);
+      },
       async sign(template, provider = signer) {
         signal.throwIfAborted();
         if (!provider) throw new ClientError('SIGNER_REQUIRED', 'Choose a signer first');

@@ -28,7 +28,7 @@ const M24 =
 
 describe('withPqKeys and the seed', () => {
   test('the seed is zeroed after derivation, before the callback runs', async () => {
-    const { deriveFromMnemonic } = await vi.importActual<typeof import('../../src/accounts')>('@nostr-wot/accounts');
+    const { deriveFromMnemonic } = await vi.importActual<typeof import('../../src/accounts')>('../../src/accounts');
     const derived = deriveFromMnemonic(M24, 0);
     const acct: Account = account('acct_seed', bytesToHex(derived.privkey), { type: 'generated', mnemonic: M24, derivationIndex: 0 });
     const { vault, identity } = await fixture(true, { accounts: [acct] });

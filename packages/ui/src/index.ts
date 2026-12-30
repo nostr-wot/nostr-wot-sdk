@@ -1,4 +1,4 @@
-// Provider + auth hooks (re-exports from @nostr-wot/data/react)
+// Provider + auth hooks (re-exports from nostr-wot-sdk/react)
 export {
   useSession,
   useSigner,
@@ -7,7 +7,7 @@ export {
   useLogout,
   type SessionSigner,
   type SessionState,
-} from "nostr-wot-sdk/data/react";
+} from "nostr-wot-sdk/react";
 
 // UI shell with auto-restore + theming attributes
 export {

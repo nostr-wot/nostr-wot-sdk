@@ -1,23 +1,7 @@
-/**
- * Historical inbox backfill. The live `subscribeInbox` only catches new
- * gift wraps; on first login or after a long offline period we need to
- * walk back through past wraps to discover existing partners + threads.
- *
- * Pattern lifted from obelisk's `loadInboxWindow` + partner-discovery
- * loop. Uses `sharedCoalescer.querySync` for one-shot, EOSE-bounded
- * fetches.
- */
-
-import { sharedCoalescer } from "nostr-wot-sdk/data";
-import type { Event as NostrEvent, Filter } from "nostr-tools";
-import {
-  KIND_GIFT_WRAP,
-  KIND_NIP04_DM,
-  decryptNip04,
-  unwrapGiftWrap,
-} from "../index";
-import { ingestMessage } from "./store";
-import type { DMMessage, DMSession } from "./types";
+import type { Filter } from "nostr-tools";
+import { KIND_GIFT_WRAP, KIND_NIP04_DM } from "../index";
+import { ingestInboxEvent, receiveRelays } from "./inbox";
+import type { DMSession } from "./types";
 
 export interface BackfillOptions {
   /** Number of 30-day windows to walk back. Default 12 (≈1 year). */
@@ -37,7 +21,7 @@ export interface BackfillOptions {
 export interface BackfillResult {
   /** Distinct partner pubkeys discovered (does not include `myPubkey`). */
   partners: string[];
-  /** Total messages ingested (before dedup). */
+  /** Newly ingested messages after deduplication. */
   ingested: number;
   /** Number of windows actually walked before stop conditions hit. */
   windowsWalked: number;
@@ -60,7 +44,8 @@ export async function backfillInbox(
 ): Promise<BackfillResult> {
   const windows = opts.windows ?? 12;
   const limit = opts.limit ?? 200;
-  const relays = opts.relays ?? session.relays;
+  const { signal, transport } = session;
+  signal.throwIfAborted();
   const timeoutMs = opts.timeoutMs ?? 30_000;
   const minPartners = opts.minPartners ?? Infinity;
 
@@ -69,6 +54,9 @@ export async function backfillInbox(
   let until = Math.floor(Date.now() / 1000);
   const deadline = Date.now() + timeoutMs;
   let walked = 0;
+  const inbox = opts.relays ?? await receiveRelays(session, signal);
+  const legacy = opts.relays ?? session.relays;
+  signal.throwIfAborted();
 
   for (let i = 0; i < windows; i++) {
     if (Date.now() >= deadline) break;
@@ -79,78 +67,29 @@ export async function backfillInbox(
     const remaining = Math.max(1000, deadline - Date.now());
     const perFilterTimeout = Math.min(8000, remaining);
 
-    const filters: Filter[] = [
-      // NIP-17 inbound gift wraps
-      { kinds: [KIND_GIFT_WRAP], "#p": [session.myPubkey], since, until, limit },
-    ];
-    if (!opts.nip17Only) {
-      // NIP-04 inbound + outbound
-      filters.push(
+    const read = async (relays: string[], filters: Filter[]) => {
+      if (!relays.length) return [];
+      const result = await transport.query({
+        filters, relays, maxWaitMs: perFilterTimeout, signal, cache: { mode: "bypass" },
+      });
+      return result.events;
+    };
+
+    const [wraps, classic] = await Promise.all([
+      read(inbox, [{ kinds: [KIND_GIFT_WRAP], "#p": [session.myPubkey], since, until, limit }]),
+      opts.nip17Only ? [] : read(legacy, [
         { kinds: [KIND_NIP04_DM], "#p": [session.myPubkey], since, until, limit },
         { kinds: [KIND_NIP04_DM], authors: [session.myPubkey], since, until, limit },
-      );
-    }
-
-    let events: NostrEvent[];
-    try {
-      events = await sharedCoalescer.querySync(filters, {
-        relays,
-        timeoutMs: perFilterTimeout,
-      });
-    } catch {
-      events = [];
-    }
-
-    if (events.length === 0) break; // assume cold history past this point
-
-    for (const e of events) {
-      try {
-        if (e.kind === KIND_NIP04_DM) {
-          const plaintext = await decryptNip04(session.signer, e);
-          const partner =
-            e.pubkey === session.myPubkey
-              ? e.tags.find((t: string[]) => t[0] === "p")?.[1]
-              : e.pubkey;
-          if (!partner) continue;
-          const msg: DMMessage = {
-            id: e.id,
-            fromPubkey: e.pubkey,
-            partnerPubkey: partner,
-            content: plaintext,
-            createdAt: e.created_at,
-            scheme: "nip04",
-            raw: e,
-          };
-          if (ingestMessage(session.myPubkey, msg)) {
-            ingested++;
-            partners.add(partner);
-          }
-        } else if (e.kind === KIND_GIFT_WRAP) {
-          const { message, senderPubkey } = await unwrapGiftWrap(
-            session.signer,
-            e,
-          );
-          const partner =
-            senderPubkey === session.myPubkey
-              ? message.tags.find((t: string[]) => t[0] === "p")?.[1]
-              : senderPubkey;
-          if (!partner) continue;
-          const msg: DMMessage = {
-            id: message.id,
-            fromPubkey: senderPubkey,
-            partnerPubkey: partner,
-            content: message.content,
-            createdAt: message.created_at,
-            scheme: "nip17",
-            raw: e,
-          };
-          if (ingestMessage(session.myPubkey, msg)) {
-            ingested++;
-            partners.add(partner);
-          }
-        }
-      } catch {
-        /* per-event decrypt failures (different recipient, etc.); skip */
+      ]),
+    ]);
+    signal.throwIfAborted();
+    if (!wraps.length && !classic.length) break;
+    for (const event of [...wraps, ...classic]) {
+      const partner = await ingestInboxEvent(session, event, signal);
+      signal.throwIfAborted();
+      if (partner) {
+        partners.add(partner);
+        ingested++;
       }
     }
 

@@ -1,44 +1,35 @@
 # @nostr-wot/pq
 
-Post-quantum identity keys for Nostr.
+[Online documentation](https://nostrwot.com/docs/sdk/pq) · [Package guide](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/package-guide.md) · [Migrate to v4](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/package-migration.md)
+
+Verify Nostr post-quantum key attestations or build a hybrid message envelope inside a trusted signer. Applications sending private messages should start with [the DM inbox API](https://nostrwot.com/docs/sdk/dm/inbox-cache) to handle relay selection and delivery.
 
 Derives ML-KEM-1024 and ML-DSA-87 keys from a NIP-06 seed, and builds, parses and verifies the `kind:10203` attestation that advertises them.
 
 ```bash
-npm install @nostr-wot/pq
+npm install @nostr-wot/pq nostr-tools
 ```
 
-## Why
+## Key ownership
 
-A Nostr public key is published to every relay it touches, and Shor's algorithm recovers a private key from a public key. Two harms follow, with very different deadlines:
+Keep the BIP-39 seed and private keys inside the signer. A messaging application only needs the recipient’s verified public attestation and a signer that supports hybrid sealing. Public events still use Nostr signatures. The envelope covers message content and does not change what recipients or relay addresses appear on the network.
 
-- **Encrypted messages become readable retroactively.** NIP-44 derives its conversation key
-  from an ECDH secret between two secp256k1 keys, so anyone archiving encrypted events today
-  can decrypt them all once secp256k1 falls.
-- **Events can be forged.** Worse in impact, but it cannot be pre-empted — only fixed by
-  migrating signatures before the break.
+## Derivation
 
-Only the first can be fixed *in advance*, which is what this package addresses.
-
-## The idea: siblings, not children
-
-The obvious design — deriving the post-quantum key *from* the Nostr private key — is circular. An adversary who recovers `nsec` from `npub` runs the same derivation and gets the post-quantum key too.
-
-Instead both keys are derived **from the same BIP-39 seed, independently**:
+The signer derives independent keys from the same BIP-39 seed using these labels.
 
 ```
 kem_seed = HKDF-SHA256(seed, info = "nip-pqc/v1/ml-kem-1024/<account>", 64)
 dsa_seed = HKDF-SHA256(seed, info = "nip-pqc/v1/ml-dsa-87/<account>",  32)
 ```
 
-BIP-32 and HKDF are one-way, so recovering the secp256k1 private key reveals nothing about the seed and therefore nothing about the post-quantum keys. One mnemonic still restores everything.
-
-> `derivePqKeys` takes the **seed**, not a private key. Passing a private key produces
-> different, unrelated keys and defeats the entire design.
+`derivePqKeys` expects a BIP-39 seed. Passing the Nostr private key would produce unrelated keys and break recovery.
 
 ## Usage
 
 ### Derive keys
+
+Install `@scure/bip39` for this seed conversion example.
 
 ```ts
 import { mnemonicToSeedSync } from '@scure/bip39';
@@ -50,7 +41,7 @@ const { kem, dsa } = derivePqKeys(seed, 0);
 
 The second argument names the account: a NIP-06 account index, or the canonical BIP-32 path the account was restored at. A path in the NIP-06 sequence (`m/44'/1237'/0'/0/{n}`) selects the same keys as the index `n`; any other path gets its own namespace, `path/<path>`, and is never collapsed to its last child index, so two custom paths sharing a last index do not share post-quantum keys. A path that is not canonical (`h` for hardened, whitespace) is refused rather than derived under a spelling no other implementation would produce.
 
-### Publish an attestation
+### Prepare an attestation
 
 ```ts
 import { buildAttestationTags, PQC_KIND } from '@nostr-wot/pq';
@@ -75,15 +66,12 @@ const event = finalizeEvent({
 import { attestationFilter, verifyAttestation, encapsulate, hybridKey } from '@nostr-wot/pq';
 
 const event = await pool.get(relays, attestationFilter([theirPubkey]));
-if (!event) return;
+if (!event || event.pubkey !== theirPubkey) throw new Error('No matching attestation');
 
 const att = verifyAttestation(event); // kind, secp256k1 signature, then the tags
-if (!att.usable) {
-  console.warn('not usable:', att.problems); // typed codes, not prose
-  return;
-}
+if (!att.usable || !att.kem) throw new Error('No usable attestation');
 
-const { cipherText, sharedSecret } = encapsulate(att.kem!);
+const { cipherText, sharedSecret } = encapsulate(att.kem);
 const key = hybridKey(sharedSecret, nip44ConversationKey);
 ```
 
@@ -93,15 +81,15 @@ const key = hybridKey(sharedSecret, nip44ConversationKey);
 
 ## Proof of possession
 
-A secp256k1 signature over the attestation proves the identity published those bytes, not that it holds the post-quantum keys. So the ML-DSA key counter-signs a message binding the npub and both keys together. ML-KEM cannot sign, which is why this is also what gives the encapsulation key its possession proof.
+The Nostr event signature identifies the publisher. An ML-DSA signature binds the publisher’s public key and both advertised post-quantum keys. Verify the attestation before using its contents and check that the author matches the intended recipient.
 
 ## Hybrid, not replacement
 
-`hybridKey` combines the KEM secret with the classic NIP-44 conversation key through a KDF, so the result is no weaker than either input. The post-quantum secret must never be used alone: a flaw in a comparatively young lattice scheme must not be able to make Nostr messaging *worse* than it is today.
+`hybridKey` combines the KEM secret and the NIP-44 conversation key. Both are needed to open an envelope.
 
 ## The message envelope
 
-A self-describing payload carrying an ML-KEM-1024 ciphertext and an XChaCha20-Poly1305-sealed message. It fits anywhere a string does — in practice as the `content` of a NIP-17 kind:14 rumor, sealed and gift-wrapped per NIP-59 **with no change to either**. Relays need no changes and clients that have not implemented it are unaffected.
+The envelope carries an ML-KEM-1024 ciphertext and an XChaCha20-Poly1305-sealed message. For a NIP-17 delivery the encrypted rumor becomes the `content` of the kind 13 seal, which is then gift-wrapped as kind 1059. Both endpoints need hybrid support.
 
 ```ts
 import { encryptPq, decryptPq } from '@nostr-wot/pq';
@@ -109,7 +97,8 @@ import { encryptPq, decryptPq } from '@nostr-wot/pq';
 const parties = { sender: myPubkey, recipient: theirPubkey };
 
 const payload = encryptPq('hello', att.kem!, nip44ConversationKey, parties);
-const text    = decryptPq(payload, myKem.secretKey, nip44ConversationKey, parties);
+// On the receiving device, with the recipient’s matching keys
+const text = decryptPq(payload, recipientKem.secretKey, nip44ConversationKey, parties);
 ```
 
 Two ways to look at a payload before opening it. `isPqEnvelope(payload)` is the boolean a cipher routes on. `classifyEnvelope(payload)` is the one a caller that reports failures should use, because a boolean cannot tell "somebody else's ciphertext" from "ours and broken":
@@ -124,7 +113,27 @@ The version and algorithm bytes are decoded from the first four base64 character
 
 ### Send a gift-wrapped direct message
 
-Most callers want this rather than the raw envelope. It composes the envelope with NIP-17 and NIP-59 — the result is an ordinary `kind:1059` gift wrap that today's relays accept and today's clients ignore.
+Applications with a DM session should install `@nostr-wot/dm` and request hybrid sealing from a compatible signer. Verify that the latest attestation is for the intended recipient. The sender’s optional self-copy requires the sender’s own KEM key.
+
+```ts
+import { verifyAttestation, toBase64 } from '@nostr-wot/pq';
+import { sendDMWithReceipt, type DMSession } from '@nostr-wot/dm/cache';
+import type { Event } from 'nostr-tools';
+
+export async function sendHybrid(session: DMSession, to: string, event: Event, text: string) {
+  const att = verifyAttestation(event);
+  if (event.pubkey !== to || !att.usable || !att.kem) throw new Error('No usable recipient key');
+  return sendDMWithReceipt(session, to, text, {
+    pq: { scheme: 'pq', recipientKemKey: toBase64(att.kem) },
+  });
+}
+```
+
+The session queries the recipient’s signed kind 10050 event. It requires at least one inbox acknowledgement. A missing inbox, missing hybrid key or unsupported signer must not trigger a plaintext or classical retry.
+
+### Low-level gift wraps for signer hosts
+
+`createPqDirectMessage` constructs an event and does not publish anything. A host managing its own transport must send only to the recipient’s signed inbox relays. Keep secret keys inside the trusted host.
 
 ```ts
 import { createPqDirectMessage, openPqDirectMessage, inboxFilter } from '@nostr-wot/pq';
@@ -133,22 +142,18 @@ const wrap = createPqDirectMessage({
   content: 'hello',
   senderSecretKey: mySecretKey,
   recipientPubkey: theirPubkey,
-  recipientKemKey: att.kem!,   // from their kind:10203 attestation
+  recipientKemKey: att.kem!,
 });
-await pool.publish(theirInboxRelays, wrap);
 
-// On the other side:
-for (const w of await pool.querySync(myInboxRelays, inboxFilter(myPubkey))) {
-  const msg = openPqDirectMessage({
-    wrap: w,
-    recipientSecretKey: mySecretKey,
-    recipientKemSecretKey: myKem.secretKey,
-  });
-  if (msg) console.log(msg.sender, msg.content); // null = an ordinary classic message
-}
+// On the receiving device, query your own inbox with inboxFilter(theirPubkey).
+const msg = openPqDirectMessage({
+  wrap,
+  recipientSecretKey,
+  recipientKemSecretKey: recipientKem.secretKey,
+});
 ```
 
-`openPqDirectMessage` returns `null` for a classic gift wrap rather than throwing, so a post-quantum client does not choke on ordinary messages. It throws only when a message is malformed or fails authentication — including when a rumor claims an author the seal did not sign, which is the forgery a naive implementation would display as genuine.
+`openPqDirectMessage` returns `null` for a classic gift wrap. It throws for malformed or unauthenticated hybrid messages, including a mismatch between the rumor author and the signer of the seal.
 
 ### Wire format
 
@@ -162,23 +167,13 @@ sealed    variable  AEAD(padded plaintext), includes the 16-byte tag
 
 base64-encoded for transport.
 
-### Why it looks like this
+### Framing
 
-- **Its own version byte, not NIP-44's.** Overloading NIP-44's version registry would
-  squat a number its authors own. This envelope is self-describing, so it can be adopted,
-  renumbered or superseded without colliding with anyone.
-- **Hybrid, never bare.** The KEM secret is combined with the NIP-44 conversation key
-  through HKDF, so the result is no weaker than either input. Two tests assert this
-  actually binds: a wrong conversation key fails, and a wrong ML-KEM key fails. If either
-  passed, the construction would not be hybrid.
-- **The framing is authenticated.** Version, algorithm and both pubkeys go into the AEAD's
-  associated data, so a ciphertext cannot be replayed into another conversation, have its
-  direction swapped, or have its algorithm byte downgraded.
-- **Length is padded** using NIP-44's scheme, so ciphertext size does not leak message
-  size on a public relay. Messages of 1, 2, 20 and 32 bytes all produce identical wire
-  sizes.
-- **One generic error.** Every decryption failure throws the same message. Distinguishing
-  bad padding from a bad tag from a wrong key hands an attacker an oracle.
+- The first byte identifies the envelope version. The second selects the algorithm.
+- Key derivation uses both the KEM secret and the NIP-44 conversation key.
+- Associated data includes the version, algorithm and both public keys.
+- Padding groups messages into size ranges. Ciphertext length still reveals the range.
+- Envelope decryption returns one generic error on failure.
 
 ### Gift-wrapped message size
 
@@ -216,16 +211,11 @@ This is a framing optimisation, not a cryptographic compromise — nothing is we
 
 ## What this does not do
 
-- **It does not stop event forgery.** Events are still signed with secp256k1. A quantum
-  adversary can sign as any user, and can publish a replacement attestation carrying their
-  own keys to intercept future messages. This makes *past* messages permanently
-  confidential; it does not protect future messages once secp256k1 is broken.
-- **It does not hide metadata beyond what gift wrap already hides.** Who talks to whom, and
-  when, is a NIP-59 question, not this envelope's.
+The envelope protects message content. Ordinary event authentication still relies on Nostr’s secp256k1 signatures. Relays still see the recipient of the outer gift wrap, the approximate message size and network timing. Applications must verify attestations, limit publication to the recipient’s inboxes and keep private keys out of logs and untrusted code.
 
 ## Parameter sets
 
-ML-KEM-1024 and ML-DSA-87 (NIST Category 5) — the sets mandated by NSA CNSA 2.0. Australia's ISM withdraws approval for ML-KEM-768 and ML-DSA-65 after 2030, so the smaller sets would mean shipping parameters already scheduled for withdrawal.
+The package uses ML-KEM-1024 and ML-DSA-87. The wire format and derivation labels above specify the supported combination.
 
 ## References
 

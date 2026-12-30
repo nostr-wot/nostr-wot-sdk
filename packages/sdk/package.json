@@ -67,16 +67,6 @@
         "default": "./dist/relay/index.cjs"
       }
     },
-    "./relay/react": {
-      "import": {
-        "types": "./dist/relay/react/index.d.ts",
-        "default": "./dist/relay/react/index.js"
-      },
-      "require": {
-        "types": "./dist/relay/react/index.d.cts",
-        "default": "./dist/relay/react/index.cjs"
-      }
-    },
     "./data": {
       "import": {
         "types": "./dist/data/index.d.ts",
@@ -107,66 +97,6 @@
         "default": "./dist/signers/index.cjs"
       }
     },
-    "./ui": {
-      "import": {
-        "types": "./dist/ui/index.d.ts",
-        "default": "./dist/ui/index.js"
-      },
-      "require": {
-        "types": "./dist/ui/index.d.cts",
-        "default": "./dist/ui/index.cjs"
-      }
-    },
-    "./dm": {
-      "import": {
-        "types": "./dist/dm/index.d.ts",
-        "default": "./dist/dm/index.js"
-      },
-      "require": {
-        "types": "./dist/dm/index.d.cts",
-        "default": "./dist/dm/index.cjs"
-      }
-    },
-    "./dm/react": {
-      "import": {
-        "types": "./dist/dm/react/index.d.ts",
-        "default": "./dist/dm/react/index.js"
-      },
-      "require": {
-        "types": "./dist/dm/react/index.d.cts",
-        "default": "./dist/dm/react/index.cjs"
-      }
-    },
-    "./wallet": {
-      "import": {
-        "types": "./dist/wallet/index.d.ts",
-        "default": "./dist/wallet/index.js"
-      },
-      "require": {
-        "types": "./dist/wallet/index.d.cts",
-        "default": "./dist/wallet/index.cjs"
-      }
-    },
-    "./wallet/react": {
-      "import": {
-        "types": "./dist/wallet/react/index.d.ts",
-        "default": "./dist/wallet/react/index.js"
-      },
-      "require": {
-        "types": "./dist/wallet/react/index.d.cts",
-        "default": "./dist/wallet/react/index.cjs"
-      }
-    },
-    "./auth": {
-      "import": {
-        "types": "./dist/auth/index.d.ts",
-        "default": "./dist/auth/index.js"
-      },
-      "require": {
-        "types": "./dist/auth/index.d.cts",
-        "default": "./dist/auth/index.cjs"
-      }
-    },
     "./blossom": {
       "import": {
         "types": "./dist/blossom/index.d.ts",
@@ -177,26 +107,6 @@
         "default": "./dist/blossom/index.cjs"
       }
     },
-    "./graph": {
-      "import": {
-        "types": "./dist/graph/index.d.ts",
-        "default": "./dist/graph/index.js"
-      },
-      "require": {
-        "types": "./dist/graph/index.d.cts",
-        "default": "./dist/graph/index.cjs"
-      }
-    },
-    "./graph/react": {
-      "import": {
-        "types": "./dist/graph/react/index.d.ts",
-        "default": "./dist/graph/react/index.js"
-      },
-      "require": {
-        "types": "./dist/graph/react/index.d.cts",
-        "default": "./dist/graph/react/index.cjs"
-      }
-    },
     "./relay/hub": {
       "import": {
         "types": "./dist/relay/hub/index.d.ts",
@@ -205,16 +115,6 @@
       "require": {
         "types": "./dist/relay/hub/index.d.cts",
         "default": "./dist/relay/hub/index.cjs"
-      }
-    },
-    "./data/react": {
-      "import": {
-        "types": "./dist/data/react/index.d.ts",
-        "default": "./dist/data/react/index.js"
-      },
-      "require": {
-        "types": "./dist/data/react/index.d.cts",
-        "default": "./dist/data/react/index.cjs"
       }
     },
     "./storage": {
@@ -250,30 +150,13 @@
   "dependencies": {
     "@nostr-wot/wot": "^4.0.0",
     "@noble/hashes": "^1.5.0",
-    "@nostr-wot/pq": "^1.0.1",
     "nostr-tools": "^2.24.1"
   },
   "peerDependencies": {
-    "react": ">=18",
-    "@nostr-wot/auth": "^6.0.0",
-    "@nostr-wot/dm": "^3.0.0",
-    "@nostr-wot/wallet": "^3.0.0",
-    "@nostr-wot/ui": "^3.0.0"
+    "react": ">=18"
   },
   "peerDependenciesMeta": {
     "react": {
-      "optional": true
-    },
-    "@nostr-wot/auth": {
-      "optional": true
-    },
-    "@nostr-wot/dm": {
-      "optional": true
-    },
-    "@nostr-wot/wallet": {
-      "optional": true
-    },
-    "@nostr-wot/ui": {
       "optional": true
     }
   },

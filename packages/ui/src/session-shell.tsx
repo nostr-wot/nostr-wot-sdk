@@ -7,7 +7,7 @@ import {
   useSession,
   type NostrSessionProviderProps as BaseProviderProps,
   type SessionSigner,
-} from "nostr-wot-sdk/data/react";
+} from "nostr-wot-sdk/react";
 import {
   noSignerStorage,
   type SignerStorage,
@@ -45,7 +45,7 @@ export interface NostrSessionProviderProps extends BaseProviderProps {
 
 /**
  * `<NostrSessionProvider>` from `@nostr-wot/ui` is a small shell on top
- * of the `@nostr-wot/data/react` session provider:
+ * of the `nostr-wot-sdk/react` session provider:
  *
  *   - Sets `data-nui-root` (and `data-nui-theme` when forced) on the
  *     wrapper so the default stylesheet can scope its CSS variables.

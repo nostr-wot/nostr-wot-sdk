@@ -1,9 +1,7 @@
 /**
  * BFS crawler for kind:3 contact lists.
  *
- * Ported from the extension (`lib/sync.ts`, `GraphSync`) but with the raw
- * `WebSocket` transport replaced by `@nostr-wot/relay`'s pool. The pool handles
- * connection/reconnect across relays; this class keeps the proven crawl logic:
+ * The pool owns relay connections. This class handles traversal:
  *
  * - BFS by depth: fetch the root's kind:3, enqueue its follows for the next
  *   depth, and so on up to `maxDepth`.
@@ -19,8 +17,7 @@
 import { newerVersion, type GraphStorage } from './storage';
 import type { CrawlOptions, CrawlResult } from './types';
 
-// Minimal relay-pool surface the crawler needs. `@nostr-wot/relay`'s `RelayPool`
-// (its `subscribe(filter, { onEvent, onEose })`) is structurally assignable.
+// Minimal subscription surface for an owned or caller-supplied relay pool.
 export interface CrawlSubCloser {
   close(): void;
 }

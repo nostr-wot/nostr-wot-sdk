@@ -15,7 +15,7 @@ export default defineConfig({
   outDir: 'dist',
   treeshake: true,
   splitting: false,
-  external: ['react', 'nostr-tools', 'nostr-wot-sdk/data', 'nostr-wot-sdk/signers'],
+  external: ['react', 'nostr-tools', 'nostr-wot-sdk/react', 'nostr-wot-sdk/data', 'nostr-wot-sdk/signers'],
   esbuildOptions(o) {
     o.jsx = 'automatic';
   },

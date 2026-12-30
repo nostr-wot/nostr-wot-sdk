@@ -1,6 +1,8 @@
 # @nostr-wot/ui
 
-Headless React UI for Nostr — login modal/widget, session provider, themable via CSS variables.
+[Online documentation](https://nostrwot.com/docs/sdk/ui) · [Package guide](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/package-guide.md) · [Migrate to v4](https://github.com/nostr-wot/nostr-wot-sdk/blob/main/docs/package-migration.md)
+
+Add a React login button, modal or inline widget. By default the UI keeps signer credentials only for the active session. Use a protected storage adapter for remembered logins.
 
 | Component | What it does |
 |---|---|
@@ -9,12 +11,12 @@ Headless React UI for Nostr — login modal/widget, session provider, themable v
 | `<LoginModal>` | Portal-based modal wrapping the login widget |
 | `<LoginWidget>` | Inline form: NIP-07 / NIP-46 / generate / import |
 
-Backed by `nostr-wot-sdk/signers` for the four login methods. Reads/writes the same session context that `@nostr-wot/dm`, `nostr-wot-sdk/blossom`, and `@nostr-wot/wallet` consume — so once the user signs in here, every other hook in the SDK has the signer.
+Use a browser extension or NIP-46 signer to keep private keys outside your app. The optional generate and import flows put keys in the application process. Limit the available methods when you only need external signing.
 
 ## Install
 
 ```bash
-npm i @nostr-wot/ui nostr-wot-sdk nostr-tools react react-dom
+npm install @nostr-wot/ui nostr-wot-sdk nostr-tools react react-dom
 ```
 
 ```ts
@@ -25,55 +27,45 @@ import "@nostr-wot/ui/styles.css";
 
 ## Quick start
 
-```tsx
-import { NostrSessionProvider, LoginButton, useSession } from "@nostr-wot/ui";
-import { NostrDataProvider } from "nostr-wot-sdk/data/react";
-import "@nostr-wot/ui/styles.css";
-
-export default function App() {
-  return (
-    <NostrSessionProvider>
-      <NostrDataProvider relays={["wss://relay.damus.io", "wss://nos.lol"]}>
-        <Header />
-        <Page />
-      </NostrDataProvider>
-    </NostrSessionProvider>
-  );
-}
-
-function Header() {
-  return (
-    <LoginButton
-      renderLoggedIn={({ pubkey, logout }) => (
-        <button onClick={logout}>{pubkey.slice(0, 12)}…</button>
-      )}
-    />
-  );
-}
-
-function Page() {
-  const { pubkey } = useSession();
-  return pubkey ? <p>Welcome {pubkey}</p> : <p>Please sign in</p>;
-}
-```
-
-Existing applications can keep the compatibility `<NostrSdkProvider>`, which already mounts the session provider. New integrations can use the explicit providers shown above:
+Use the v4 SDK provider when your application also needs client queries. Create a stable client in the application and pass it into this component. Its owner calls `client.close()` on teardown.
 
 ```tsx
-import { NostrSdkProvider } from "nostr-wot-sdk/react";
+"use client";
+
+import type { NostrClient } from "nostr-wot-sdk";
+import { NostrProvider, useSession } from "nostr-wot-sdk/react";
 import { LoginButton } from "@nostr-wot/ui";
 import "@nostr-wot/ui/styles.css";
 
-<NostrSdkProvider relays={["wss://relay.damus.io"]}>
-  <LoginButton />
-</NostrSdkProvider>;
+export default function App({ client }: { client: NostrClient }) {
+  return (
+    <NostrProvider client={client}>
+      <div data-nui-root="">
+        <LoginButton
+          modalProps={{ methods: ["nip07", "nip46"] }}
+          renderLoggedIn={({ logout }) => <button onClick={logout}>Sign out</button>}
+        />
+        <Account />
+      </div>
+    </NostrProvider>
+  );
+}
+
+function Account() {
+  const { pubkey, isLoading, error } = useSession();
+  if (isLoading) return <p>Connecting…</p>;
+  if (error) return <p>{error.message}</p>;
+  return <p>{pubkey ?? "Please sign in"}</p>;
+}
 ```
+
+Choose one session provider per component tree. The SDK provider supplies the application client and session hooks. For standalone login with automatic restoration and theme attributes, use the UI provider below. Nesting session providers creates separate login states.
 
 ## Components
 
 ### `<NostrSessionProvider>`
 
-Wraps your tree, holds session state, and (by default) silently re-attaches the previous signer on mount.
+The UI shell wraps your tree and holds session state. Restoration is enabled by default, but requires credentials saved through your `signerStorage` adapter. The default `noSignerStorage` cannot restore a login.
 
 ```tsx
 <NostrSessionProvider
@@ -81,7 +73,7 @@ Wraps your tree, holds session state, and (by default) silently re-attaches the 
   autoRestore                // attempt silent NIP-46 + remembered-nsec restore
   initialSigner={someSigner} // already-constructed signer
   signerStorage={myStorage}  // optional encrypted-at-rest adapter (see below)
-  onChange={({ signer, pubkey }) => /* mirror to your state */}
+  onChange={({ signer, pubkey }) => { /* mirror to your state */ }}
   onLogout={async () => { /* clear app caches */ }}
 >
   <App />
@@ -139,10 +131,10 @@ import { SIGNER_STORAGE_KEY_NIP46, SIGNER_STORAGE_KEY_NSEC } from "@nostr-wot/ui
     hideAdvanced: true,
     // Backend handshake against @nostr-wot/auth — handles challenge,
     // signs with the active signer, persists the JWT cookie.
-    authBaseUrl: "/api/auth",
+    authBaseUrl: "https://myapp.com/api/auth",
     // Async hook — awaited; throw to keep the modal open with an error.
     onLogin: async ({ signer, pubkey }) => {
-      analytics.track("login", { pubkey });
+      await loadAccount(pubkey);
     },
     // Override the "Get an extension" CTA. Default points to nostr-wot.com.
     noExtensionCta: <a href="/install">Install our extension</a>,
@@ -184,7 +176,7 @@ The inline form, for embedding in a page (no modal chrome):
   }}
   onSuccess={() => router.push("/")}
   // Backend integration — runs challenge → sign → verify against this URL.
-  authBaseUrl="/api/auth"
+  authBaseUrl="https://myapp.com/api/auth"
   // NIP-46 — render a nostrconnect:// QR by default; users can switch
   // to "Paste URI" for the bunker:// flow.
   nip46Mode="qr"
@@ -207,7 +199,7 @@ The inline form, for embedding in a page (no modal chrome):
 
 #### `onLogin` (awaited) vs `onSuccess` (fire-and-forget)
 
-`onLogin` receives `{ signer, pubkey, method }` where `method` is `"nip07" | "nip46" | "generate" | "import"` — useful for method-specific follow-ups (e.g. show an extension upsell only after `generate`). Awaited *after* the signer is attached but *before* the widget signals success. Throwing keeps the widget open with the error in the inline `nui-error` slot. Use it for backend handshakes, profile fetches, audit logs.
+`onLogin` receives `{ signer, pubkey, method }` where `method` is `"nip07" | "nip46" | "generate" | "import"` — useful for method-specific follow-ups (e.g. show an extension upsell only after `generate`). Awaited *after* the signer is attached but *before* the widget signals success. Throwing keeps the widget open with the error in the inline `nui-error` slot. Depending on the method, this callback can also receive `nsec`, `clientNsec` or `bunkerUri`. Never log or forward the callback object.
 
 `onSuccess` runs after `onLogin` resolves. Use it for navigation, analytics events, or any "we're definitely done" side effects.
 
@@ -215,7 +207,7 @@ Modal closes on success unless `closeOnSuccess={false}`.
 
 #### `authBaseUrl` — built-in `@nostr-wot/auth` integration
 
-When set, the widget automatically performs the NIP-98 challenge → sign → verify handshake:
+Use a trusted absolute base URL matching the server’s `expectedVerifyUrl` without the final `/verify` segment. The widget performs the following steps.
 
 1. `POST {authBaseUrl}/challenge` → server returns a stateless challenge
 2. The active signer signs a kind-27235 event with the challenge
@@ -223,7 +215,7 @@ When set, the widget automatically performs the NIP-98 challenge → sign → ve
 
 If the handshake fails, the error appears in the inline `nui-error` slot and the widget stays open. Pair with `@nostr-wot/auth` on the server (the `createNextHandlers` shim mounts cleanly in any App Router app).
 
-`rollbackOnAuthFailure` (default `false`): when `true`, a backend failure also unsets the local signer so the user starts fresh. Default off so the user can retry without re-signing (especially relevant for NIP-46 which requires a fresh approval per signature).
+`rollbackOnAuthFailure` (default `false`): when `true`, a backend failure also unsets the local signer so the user starts fresh. A retry can require a fresh signature. For a cookie-backed session, invoke the server logout route as well when the user signs out.
 
 #### NIP-46 modes
 
@@ -236,11 +228,11 @@ Auth-URL prompts (`"Approve in your signer app"`) appear automatically as a gree
 
 #### Profile setup
 
-Pass `profileSetup` to extend the "Generate" flow with a second step asking for `name`, `about`, and `picture`. After the user fills (or skips), the SDK publishes a kind-0 event to `profileRelays` so the new account shows up across Nostr clients.
+Pass `profileSetup` to extend the "Generate" flow with a second step asking for `name`, `about`, and `picture`. If the user submits nonempty profile data, the UI attempts to publish a public kind 0 event to `profileRelays`. Skipping this step sends no profile. Login can still succeed if a relay declines the event.
 
 ## Hooks
 
-Re-exports from `nostr-wot-sdk/data/react` so you can import everything from `@nostr-wot/ui`:
+The UI re-exports these hooks from `nostr-wot-sdk/react`.
 
 | Hook | Returns |
 |---|---|
@@ -249,15 +241,16 @@ Re-exports from `nostr-wot-sdk/data/react` so you can import everything from `@n
 | `usePubkey()` | The active hex pubkey or `null` |
 | `useLogin()` | `(signer) => Promise<void>` callback |
 | `useLogout()` | `() => Promise<void>` callback |
-| `useKEKSigner()` | Narrow NIP-44 signer (`{ pubkey, nip44Encrypt, nip44Decrypt }`) if the active signer supports NIP-44, else `null` — guard before calling DM cache-key / wallet-store encryption helpers |
+
+Import `useKEKSigner` from `nostr-wot-sdk/react` when deriving an encrypted cache key. It returns `null` without a public key and both NIP-44 methods.
 
 ## Login methods
 
 | Method | What it does | Persistence |
 |---|---|---|
 | `nip07` | Connects to `window.nostr` (Alby, nos2x, …) | Extension handles its own permissions |
-| `nip46` | Pastes a `bunker://` URI; pairs with the remote signer | Saves bunker URI + ephemeral client nsec to localStorage so subsequent loads silently reconnect |
-| `generate` | Generates a fresh keypair on-device; shows nsec/npub for backup, optional download | "Remember on device" writes nsec to localStorage; off by default |
+| `nip46` | Pastes a `bunker://` URI; pairs with the remote signer | Pairing credentials are ephemeral unless you configure storage |
+| `generate` | Generates a fresh keypair on-device; shows nsec/npub for backup, optional download | Remembering the key requires both a storage adapter and user opt-in |
 | `import` | Pastes nsec or 64-char hex private key | Same as `generate` |
 
 `generate` and `import` are collapsed under "Advanced" by default — pass `hideAdvanced` to hide them entirely.
@@ -360,19 +353,18 @@ Don't import `@nostr-wot/ui/styles.css`. Components still render — they just h
 
 ## Cross-package wiring
 
-The session this provider holds is the single source of truth for every `@nostr-wot/*` package that needs a signer:
+Install `@nostr-wot/dm` to use the active signer with a direct-message inbox. Pass the discovery relays explicitly.
 
 ```tsx
 import { useDMSession } from "@nostr-wot/dm/react";
 
-function Inbox() {
-  // No `signer` prop — falls back to the session context.
-  const { session, sendDM } = useDMSession({ relays: ["wss://..."] });
-  // ...
+function Inbox({ relays }: { relays: string[] }) {
+  const { session } = useDMSession({ relays });
+  return <p>{session ? "Inbox connected" : "Waiting for a signer"}</p>;
 }
 ```
 
-Same for blossom uploads, zap requests, etc. — they read the active signer from context unless you explicitly pass one.
+The DM hook can read the shared signer or take a `signer` override. Pass a compatible signer explicitly to non-React APIs such as `uploadToBlossom` and `requestZapInvoice`.
 
 ## License
 

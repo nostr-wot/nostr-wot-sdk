@@ -57,6 +57,7 @@
     "check:dist": "node ../../scripts/dist-stamp.mjs check"
   },
   "dependencies": {
+    "@nostr-wot/identity": "^2.0.0",
     "nostr-wot-sdk": "^4.0.0",
     "qrcode": "^1.5.4"
   },

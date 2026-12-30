@@ -7,7 +7,7 @@ import {
   getPublicKey,
   nip19,
 } from "nostr-tools";
-import { PrivateKeySigner, type NostrSigner } from "nostr-wot-sdk/signers";
+import type { NostrSigner } from "nostr-wot-sdk/signers";
 import { getPool } from "nostr-wot-sdk/data";
 import {
   noSignerStorage,
@@ -90,6 +90,7 @@ export function GenerateMethod({
   };
 
   const attach = async () => {
+    const { PrivateKeySigner } = await import("@nostr-wot/identity/signing");
     if (canRemember && remember) {
       try {
         await storage.setItem(SIGNER_STORAGE_KEY_NSEC, generated.nsec);
@@ -307,12 +308,13 @@ export function GenerateMethod({
 /** Read a remembered nsec from storage; returns a signer or null. */
 export async function tryRestoreGeneratedOrImported(
   storage: SignerStorage = noSignerStorage,
-): Promise<PrivateKeySigner | null> {
+): Promise<NostrSigner | null> {
   try {
     const nsec = await storage.getItem(SIGNER_STORAGE_KEY_NSEC);
     if (!nsec) return null;
     const decoded = nip19.decode(nsec);
     if (decoded.type !== "nsec") return null;
+    const { PrivateKeySigner } = await import("@nostr-wot/identity/signing");
     return new PrivateKeySigner(decoded.data);
   } catch {
     return null;

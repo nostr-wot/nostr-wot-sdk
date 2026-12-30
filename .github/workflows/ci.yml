@@ -79,7 +79,7 @@ jobs:
             echo "$name: the check bites on a tampered dist and on a partial one"
           done
 
-      - name: Verify package layout and installed compatibility
+      - name: Verify imports, examples and command-line tools
         run: npm run test:layout && npm run test:packed
 
       - name: Every packed tarball carries the dist that was just verified
@@ -118,4 +118,3 @@ jobs:
 
       - name: Lint
         run: npm run lint
-        continue-on-error: true

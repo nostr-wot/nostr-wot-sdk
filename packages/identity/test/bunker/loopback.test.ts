@@ -4,7 +4,9 @@ import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, type Event
 import { v2 as nip44 } from "nostr-tools/nip44";
 import { NostrConnect } from "nostr-tools/kinds";
 import { BunkerSigner, parseBunkerInput } from "nostr-tools/nip46";
-import { Nip46Signer, PrivateKeySigner } from "nostr-wot-sdk/signers";
+import { createClient } from "nostr-wot-sdk";
+import { Nip46Signer } from "nostr-wot-sdk/signers";
+import { PrivateKeySigner } from "../../src/signing/index.js";
 import { BunkerError, BunkerServer, signBunkerState, type BunkerHandler, type BunkerRequest, type BunkerState } from "../../src/bunker";
 import { TestRelay } from "./relay";
 
@@ -222,6 +224,21 @@ describe("BunkerServer loopback", () => {
       expect(await signer.getPublicKey()).toBe(userPubkey);
       expect(signer.bp.pubkey).toBe(connectionPubkey);
       expect(relay.received.some((e) => e.pubkey === userPubkey)).toBe(false);
+    });
+
+    it("the SDK client signs a draft through a paired host without publishing it", async () => {
+      const signer = await connectWithNip46Signer();
+      const client = createClient({ signer });
+      try {
+        const draft = client.notes.prepare("Sign only");
+        const signed = await client.events.sign(draft);
+        expect(verifyEvent(signed)).toBe(true);
+        expect(signed).toMatchObject({ ...draft, pubkey: userPubkey });
+        expect(handlerCalls.some(call => call.method === "sign_event")).toBe(true);
+        expect(relay.received.some(event => event.id === signed.id)).toBe(false);
+      } finally {
+        client.close();
+      }
     });
 
     it("sign_event returns a signature that verifies, authored by the user key", async () => {

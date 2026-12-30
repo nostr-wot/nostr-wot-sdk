@@ -1,5 +1,9 @@
 # @nostr-wot/auth
 
+## 6.0.0
+
+Server authentication and the browser login helper accept their own signer contract. The SDK peer is no longer required. The authentication suite now runs with workspace tests.
+
 ## 5.0.1
 
 ## 5.0.1-next.0

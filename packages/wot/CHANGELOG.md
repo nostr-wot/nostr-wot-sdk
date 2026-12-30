@@ -1,5 +1,9 @@
 # @nostr-wot/wot
 
+## 4.0.0
+
+Run graph queries without the application SDK. Local queries stay local, service errors propagate and batch queries preserve failure information. Graph crawls isolate WebSocket implementations per instance.
+
 ## 3.0.1
 
 ## 3.0.1-next.0

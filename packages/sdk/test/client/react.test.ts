@@ -157,3 +157,20 @@ it('drops the previous signer when the application replaces the client', async (
   rerender(createElement(NostrProvider, { client: fixture().client, children: createElement(Account) }));
   expect(screen.getByRole('status').textContent).toBe('signed out');
 });
+
+it('never exposes an old pubkey to a new signer and ignores a late close', async () => {
+  const { wrapper } = fixture();
+  const { result } = renderHook(() => useSession(), { wrapper });
+  const pending = Promise.withResolvers<void>();
+  const next = Promise.withResolvers<string>();
+  await act(() => result.current.setSigner({ getPublicKey: async () => alice, signEvent: vi.fn(), close: () => pending.promise }));
+  expect(result.current.pubkey).toBe(alice);
+  let closing!: Promise<void>;
+  await act(async () => { closing = result.current.logout(); });
+  await act(() => result.current.setSigner({ getPublicKey: () => next.promise, signEvent: vi.fn() }));
+  expect(result.current.pubkey).toBeNull();
+  await act(async () => { next.resolve(bob); });
+  expect(result.current.pubkey).toBe(bob);
+  await act(async () => { pending.resolve(); await closing; });
+  expect(result.current.pubkey).toBe(bob);
+});

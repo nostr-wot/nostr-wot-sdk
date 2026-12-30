@@ -1,6 +1,7 @@
 import type { Event as NostrEvent } from "nostr-tools";
 import type { NostrSigner } from "nostr-wot-sdk/signers";
 import type { PqSealOptions } from "../index";
+import type { DMTransport } from "../delivery";
 
 export type DMMessage = {
   /** Source event id (kind 4 for NIP-04, kind 14 inner for NIP-17). */
@@ -43,8 +44,10 @@ export interface DMSession {
   storage?: DMStorage;
   /** Auto-discover the user's incoming relays (kind 10050). Sends always use signed inboxes. */
   discoverInboxRelays?: boolean;
-  /** Internal: teardown for auto-persist subscription. Set by initDMSession. */
-  _autoPersistOff?: () => void;
+  /** Bound when this session is created. The caller owns any injected transport. */
+  readonly transport: DMTransport;
+  readonly signal: AbortSignal;
+  close(): void;
 }
 
 /**

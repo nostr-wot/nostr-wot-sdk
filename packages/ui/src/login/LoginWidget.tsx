@@ -5,7 +5,7 @@ import {
   isNip07Available,
   type NostrSigner,
 } from "nostr-wot-sdk/signers";
-import { useLogin, useLogout } from "nostr-wot-sdk/data/react";
+import { useLogin, useLogout } from "nostr-wot-sdk/react";
 import { cx } from "../utils";
 import type { ClassSlots, LoginMethodId, LoginWidgetSlot, StyleSlots } from "../types";
 import { performBackendAuth } from "../auth-handshake";

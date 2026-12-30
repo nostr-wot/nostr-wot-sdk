@@ -1,8 +1,31 @@
-import { verifyEvent, type Event, type SimplePool } from "nostr-tools";
+import { verifyEvent, type Event } from "nostr-tools";
+import type { ClientTransport, PublishResult } from "nostr-wot-sdk";
+import { createNostrRelayFactory, createRelayHub } from "nostr-wot-sdk/relay/hub";
 import { parseInboxRelayList } from "nostr-wot-sdk/data";
 
 export const KIND_NIP17_INBOX_RELAYS = 10050;
-export type DMTransport = Pick<SimplePool, "querySync" | "publish">;
+export type DMTransport = ClientTransport;
+
+/** A private, unauthenticated transport, never the SDK's page-wide hub. */
+export function createDMHub() {
+  const hub = createRelayHub({ relayFactory: createNostrRelayFactory() });
+  hub.setIdentity({ id: "session", pubkey: null, signer: null, authPolicy: "never-auth" });
+  return hub;
+}
+
+/** Standalone helpers borrow the caller's transport or own a short-lived hub. */
+export async function withTransport<T>(
+  transport: DMTransport | undefined,
+  task: (transport: DMTransport) => Promise<T>,
+): Promise<T> {
+  if (transport) return task(transport);
+  const hub = createDMHub();
+  try {
+    return await task(hub);
+  } finally {
+    hub.dispose();
+  }
+}
 
 export type DMRelayReceipt = {
   url: string;
@@ -41,61 +64,66 @@ export interface DMSendReceipt {
  * destinations, including when the newest list is empty or has been revoked.
  */
 export async function lookupInbox(
-  pool: DMTransport,
+  transport: DMTransport,
   pubkey: string,
   discoveryRelays: string[],
+  signal?: AbortSignal,
 ): Promise<string[]> {
-  if (!discoveryRelays.length) return [];
-  let events: Event[];
-  try {
-    events = await pool.querySync(
-      discoveryRelays,
-      { kinds: [KIND_NIP17_INBOX_RELAYS], authors: [pubkey], limit: 1 },
-      { maxWait: 5000 },
-    );
-  } catch {
-    throw new DMDeliveryError("DM_DISCOVERY_FAILED");
-  }
-
-  let newest: Event | undefined;
-  for (const event of events) {
-    if (event.kind !== KIND_NIP17_INBOX_RELAYS || event.pubkey !== pubkey) continue;
-    if (!verifyEvent(event)) continue;
-    // NIP-01 breaks timestamp ties in favor of the lowest event ID.
-    if (!newest || event.created_at > newest.created_at ||
-        (event.created_at === newest.created_at && event.id < newest.id)) newest = event;
-  }
+  const newest = await latestRelayList(transport, pubkey, discoveryRelays, KIND_NIP17_INBOX_RELAYS, signal);
   if (!newest) return [];
   // The shared parser also accepts legacy "r" tags. NIP-17 routing is stricter.
   const tags = newest.tags.filter(tag => tag[0] === "relay");
   return parseInboxRelayList({ ...newest, tags }, "public");
 }
 
+export async function latestRelayList(
+  transport: DMTransport,
+  pubkey: string,
+  relays: string[],
+  kind: number,
+  signal?: AbortSignal,
+): Promise<Event | undefined> {
+  signal?.throwIfAborted();
+  if (!relays.length) return;
+  let events: readonly Event[];
+  try {
+    const result = await transport.query({
+      relays, filters: [{ kinds: [kind], authors: [pubkey], limit: 1 }],
+      maxWaitMs: 5000, cache: { mode: "bypass" }, signal,
+    });
+    signal?.throwIfAborted();
+    if (!result.complete && !result.events.length) throw new DMDeliveryError("DM_DISCOVERY_FAILED");
+    events = result.events;
+  } catch {
+    signal?.throwIfAborted();
+    throw new DMDeliveryError("DM_DISCOVERY_FAILED");
+  }
+  let newest: Event | undefined;
+  for (const event of events) {
+    if (event.kind !== kind || event.pubkey !== pubkey || !verifyEvent(event)) continue;
+    // NIP-01 breaks timestamp ties in favor of the lowest event ID.
+    if (!newest || event.created_at > newest.created_at ||
+        (event.created_at === newest.created_at && event.id < newest.id)) newest = event;
+  }
+  return newest;
+}
+
 export async function publishWithReceipt(
-  pool: DMTransport,
+  transport: DMTransport,
   relays: string[],
   event: Event,
 ): Promise<DMRelayReceipt[]> {
-  let outcomes: PromiseSettledResult<string>[];
+  let outcomes: readonly PublishResult[];
   try {
-    outcomes = await Promise.allSettled(pool.publish(relays, event));
+    outcomes = await transport.publish({ relays, event, authMode: "never" });
   } catch {
     throw new DMDeliveryError("DM_NOT_ACCEPTED", relays.map(url => ({ url, status: "unreachable" })));
   }
-
-  const receipts = relays.map((url, index): DMRelayReceipt => {
-    const outcome = outcomes[index];
-    if (!outcome) return { url, status: "unreachable" };
-    if (outcome.status === "rejected") {
-      const reason = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
-      return { url, status: "rejected", reason };
-    }
-    // nostr-tools SimplePool can resolve a connection failure as a string.
-    if (typeof outcome.value !== "string" || outcome.value.startsWith("connection failure:")) {
-      return { url, status: "unreachable", reason: outcome.value };
-    }
-    return { url, status: "accepted" };
-  });
+  const receipts = outcomes.map(({ url, status, reason }): DMRelayReceipt => ({
+    url,
+    status: status === "ok" ? "accepted" : status === "rejected" ? "rejected" : "unreachable",
+    ...(reason ? { reason } : {}),
+  }));
   if (!receipts.some(r => r.status === "accepted")) throw new DMDeliveryError("DM_NOT_ACCEPTED", receipts);
   return receipts;
 }

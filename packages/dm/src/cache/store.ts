@@ -11,6 +11,7 @@ import type { DMConversation, DMMessage } from "./types";
  */
 
 type SessionState = {
+  closers: Set<() => void>;
   myPubkey: string;
   messagesByPartner: Map<string, DMMessage[]>;
   messages: KeyedObservable<string, DMMessage[]>;
@@ -25,6 +26,7 @@ function getOrCreate(myPubkey: string): SessionState {
   let s = sessions.get(myPubkey);
   if (!s) {
     s = {
+      closers: new Set(),
       myPubkey,
       messagesByPartner: new Map(),
       messages: createKeyedObservable<string, DMMessage[]>(),
@@ -116,5 +118,12 @@ export function hydrateMessages(
 
 /** Test helper. */
 export function _resetSession(myPubkey: string): void {
+  const state = sessions.get(myPubkey);
+  if (!state) return;
+  for (const close of state.closers) close();
   sessions.delete(myPubkey);
+  state.messagesByPartner.clear();
+  state.seenMessageIds.clear();
+  state.messages.clear();
+  state.conversations.clear();
 }
